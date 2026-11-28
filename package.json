@@ -1,0 +1,20 @@
+{
+  "name": "blockchain-logistics",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Blockchain Logistics Tracking System (UAS) — Hardhat workspace",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "node": "hardhat node",
+    "deploy:local": "hardhat run scripts/deploy.js --network localhost",
+    "demo:local": "hardhat run scripts/demo.js --network localhost",
+    "demo:stages": "hardhat run scripts/demo-stages.js --network localhost"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-ethers": "^3.0.8",
+    "ethers": "^6.13.4",
+    "hardhat": "^2.22.18"
+  }
+}

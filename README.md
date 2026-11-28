@@ -1,0 +1,235 @@
+# Blockchain Logistics Tracking System (UAS)
+
+Sistem tracking logistik berbasis blockchain yang berjalan **sepenuhnya lokal** di Windows (Laragon + Hardhat + Next.js). Tidak butuh Supabase, Vercel, atau layanan cloud.
+
+Alur: **Buyer → Seller → Warehouse → Courier → Buyer (konfirmasi)** dengan escrow ETH on-chain.
+
+## Teknologi
+
+- **Smart Contract**: Solidity ^0.8.24, Hardhat 2, ethers.js 6 — `contracts/Logistics.sol`
+- **Frontend**: Next.js 16 (App Router, Turbopack), TypeScript, Tailwind CSS, shadcn Base UI
+- **Database**: MySQL lokal via Laragon (`mysql2` pool, query parameterized, migration SQL di repo)
+- **Auth Lokal**: bcrypt + jose (JWT), session cookie `bl-session` (httpOnly, sameSite=lax, 7 hari)
+- **File Upload**: Local filesystem `/public/uploads/order-evidence/` + metadata di MySQL
+- **Wallet**: MetaMask → Hardhat Local (chainId 31337, RPC `http://127.0.0.1:8545`)
+
+## Struktur Project
+
+```
+blockchain-logistics/
+├── contracts/           # Solidity contracts (Hardhat)
+│   └── Logistics.sol    # Kontrak utama (138 baris, 50 test passing)
+├── scripts/             # Deploy & demo scripts
+├── test/                # Hardhat tests (50 passing)
+├── apps/web/            # Next.js frontend
+│   ├── src/
+│   │   ├── app/         # App Router pages + API routes
+│   │   ├── components/  # UI components
+│   │   └── lib/         # Utilities (db, auth, chain, orders, wallet)
+│   ├── sql/
+│   │   └── schema.sql   # MySQL migration
+│   ├── public/
+│   │   └── uploads/     # File upload lokal
+│   ├── .env.example
+│   └── package.json
+├── hardhat.config.cjs
+├── package.json
+└── README.md
+```
+
+## Quick Start (Workflow Demo UAS)
+
+### 1. Prasyarat
+- Windows + Laragon (MySQL 8.0.30, port 3306)
+- Node.js 20+ (tested Node 26.5.1)
+- MetaMask browser extension
+- Git Bash / terminal bash
+
+### 2. Install Dependencies
+```bash
+# Root (Hardhat)
+cd blockchain-logistics
+npm install
+
+# Frontend
+cd apps/web
+npm install
+```
+
+### 3. Database MySQL (Laragon)
+```bash
+# Start MySQL di Laragon (Services → MySQL → Start)
+# Jalankan migration:
+mysql -u root < apps/web/sql/schema.sql
+```
+Database `blockchain_logistics` dibuat dengan tabel:
+- `users` — email, password_hash (bcrypt), role, wallet_address
+- `order_metadata` — data order off-chain (nama barang, alamat, dll)
+- `order_evidence` — metadata bukti file + SHA-256
+
+### 4. Environment Variables
+```bash
+# Frontend
+cd apps/web
+cp .env.example .env.local
+# Isi JWT_SECRET (generate: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
+# NEXT_PUBLIC_CONTRACT_ADDRESS diisi setelah deploy kontrak (langkah 6)
+```
+
+Contoh `.env.local`:
+```env
+DATABASE_URL=mysql://root:@127.0.0.1:3306/blockchain_logistics
+JWT_SECRET=your-32-byte-hex-secret
+NEXT_PUBLIC_CHAIN_ID=31337
+NEXT_PUBLIC_RPC_URL=http://127.0.0.1:8545
+NEXT_PUBLIC_CONTRACT_ADDRESS=0x5FbDB2315678afecb367f032d93F642f64180aa3
+NEXT_PUBLIC_APP_URL=http://localhost:3000
+```
+
+### 5. Hardhat Local Blockchain
+**Terminal 1** — Start node:
+```bash
+cd blockchain-logistics
+npm run node
+```
+Menjadi RPC `http://127.0.0.1:8545`, chainId `31337`. Biarkan jalan.
+
+**Terminal 2** — Deploy kontrak:
+```bash
+cd blockchain-logistics
+npm run deploy:local
+```
+Output: `Contract deployed to: 0x5FbDB2315678afecb367f032d93F642f64180aa3` (atau alamat baru).
+Copy alamat ini ke `apps/web/.env.local` → `NEXT_PUBLIC_CONTRACT_ADDRESS`.
+
+**Terminal 2 (lanjut)** — Demo data (opsional):
+```bash
+npm run demo:local
+npm run demo:stages
+```
+Membuat 6 order on-chain (#1 Completed, #2–#6 berbagai stage).
+
+### 6. MetaMask Setup
+1. Buka MetaMask → Networks → Add Network:
+   - Network Name: `Hardhat Local`
+   - RPC URL: `http://127.0.0.1:8545`
+   - Chain ID: `31337`
+   - Currency: `ETH`
+2. Import account: private key Hardhat default `0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80` (account #0, 10000 ETH) atau account lain dari `npm run node` output.
+
+### 7. Frontend Development
+**Terminal 3**:
+```bash
+cd apps/web
+npm run dev
+```
+Buka http://localhost:3000
+
+### 8. Menggunakan Aplikasi
+1. **Login/Register** di `/login` — pilih role demo (Admin/Buyer/Seller/Warehouse/Courier)
+2. **Dashboard** `/dashboard/orders` — daftar order (filter per role)
+3. **Buat Order** `/dashboard/orders/new` (Buyer) — isi form, klik **Bayar & Buat Order** → MetaMask popup `buy()` + escrow 0.01 ETH
+4. **Detail Order** `/dashboard/orders/[id]` — status on-chain real-time, aksi per role:
+   - Seller: **Terima Order** (`accept()`)
+   - Warehouse: **Kemas** (`pack()` + upload bukti)
+   - Courier: **Kirim** (`ship()` + bukti) → **Antar** (`deliver()` + bukti)
+   - Buyer: **Konfirmasi Terima** (`confirm()` → escrow cair ke Seller)
+   - Buyer (status Paid): **Batalkan** (`cancel()` → refund)
+5. **Tracking Publik** `/track/[id]` — lihat status kontrak + QR code
+6. **Admin Role** `/dashboard/admin/roles` — set role wallet on-chain via `setRoles()`
+
+## Fitur yang Berfungsi (Verified)
+
+| Fitur | Status |
+|-------|--------|
+| Smart contract Logistics.sol (138 lines) | ✅ 50 test passing |
+| Hardhat local node + deploy | ✅ |
+| MetaMask connect + network switch | ✅ |
+| MySQL Laragon + migration | ✅ |
+| Auth lokal (register/login/logout/session) | ✅ |
+| Role demo (localStorage + React context) | ✅ |
+| Dashboard per role | ✅ |
+| Create order + escrow `buy()` | ✅ |
+| Order flow: accept → pack → ship → deliver → confirm | ✅ |
+| Cancel order (Paid) + refund | ✅ |
+| Upload bukti file (local FS + MySQL metadata) | ✅ |
+| SHA-256 hash evidence → digunakan on-chain | ✅ |
+| Attach tx hash ke evidence | ✅ |
+| Tracking publik + QR code | ✅ |
+| TypeScript check (`tsc --noEmit`) | ✅ Exit 0 |
+| ESLint | ✅ 0 errors |
+| Next.js build | ✅ Compiles successfully |
+
+## Testing & Verifikasi
+
+```bash
+# Hardhat tests (50 passing)
+cd blockchain-logistics
+npm test
+
+# Frontend
+cd apps/web
+npx tsc --noEmit   # typecheck OK
+npm run lint       # 0 errors
+npm run build      # Next.js build OK
+```
+
+## Smart Contract: Logistics.sol (Tidak Diubah)
+
+File: `contracts/Logistics.sol` (138 baris, 50 test passing)
+
+- **Enum Status**: `None(0) → Paid(1) → Accepted(2) → Packed(3) → InTransit(4) → Delivered(5) → Completed(6) / Cancelled(7)`
+- **Role-based access**: Admin `setRoles`, tiap transisi divalidasi `require(msg.sender == role && status == expected)`
+- **Escrow native ETH**: Dibayar di `buy()`, dicairkan di `confirm()` ke seller, refund di `cancel()` ke buyer
+- **Evidence hash**: `pack/ship/deliver` wajib kirim `bytes32` hash bukti off-chain
+- **Reentrancy guard**: `nonReentrant` pada `confirm` & `cancel`
+- **View helper**: `rolesOf(address)`, `orderCount()`, `getOrder(uint256)`
+
+**Kontrak ini sengaja tidak diubah** — merupakan bagian inti tugas UAS.
+
+## Database Schema (MySQL)
+
+File: `apps/web/sql/schema.sql`
+
+- `users` — autentikasi lokal (bcrypt) + role + wallet_address opsional
+- `order_metadata` — data tambahan order (nama barang, alamat, catatan)
+- `order_evidence` — metadata file bukti + SHA-256 + tx hash on-chain
+
+Status transaksi & escrow **hanya** dibaca dari smart contract. MySQL hanya untuk metadata off-chain.
+
+## Environment Variables
+
+| Variabel | Deskripsi | Wajib |
+|----------|-----------|-------|
+| `DATABASE_URL` | MySQL connection string (`mysql://root:@127.0.0.1:3306/blockchain_logistics`) | Ya |
+| `JWT_SECRET` | Secret untuk sign JWT (32 byte hex) | Ya |
+| `NEXT_PUBLIC_CHAIN_ID` | Chain ID wallet (`31337`) | Ya |
+| `NEXT_PUBLIC_RPC_URL` | RPC Hardhat (`http://127.0.0.1:8545`) | Ya |
+| `NEXT_PUBLIC_CONTRACT_ADDRESS` | Alamat `Logistics.sol` hasil deploy | Ya |
+| `NEXT_PUBLIC_APP_URL` | Base URL app (`http://localhost:3000`) | Ya |
+
+**JANGAN** commit `.env.local` berisi secret asli (sudah di-gitignore).
+
+## Troubleshooting
+
+| Masalah | Solusi |
+|---------|--------|
+| MySQL connection refused | Pastikan Laragon MySQL running (port 3306), user `root` no password |
+| `DATABASE_URL` salah | Cek `.env.local`, format: `mysql://root:@127.0.0.1:3306/blockchain_logistics` |
+| Contract address tidak cocok | Deploy ulang `npm run deploy:local`, copy address baru ke `.env.local`, restart `npm run dev` |
+| MetaMask "wrong network" | Tambah network Hardhat Local (chainId 31337), switch ke network itu |
+| "Insufficient funds" | Import Hardhat account #0 private key: `0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80` |
+| File upload gagal | Cek folder `apps/web/public/uploads/order-evidence/` writable, ukuran ≤ 10 MB, tipe JPG/PNG/WEBP/PDF |
+| Build/TypeScript error | Jalankan `npx tsc --noEmit` dan `npm run lint` untuk detail |
+
+## Catatan Keamanan (Demo Only)
+
+- Private key **tidak pernah** dikirim ke frontend, database, GitHub, atau log.
+- Password di-hash bcrypt (cost 10), session JWT di cookie httpOnly.
+- Data sensitif disimpan **off-chain** di MySQL lokal.
+- Database **bukan** sumber kebenaran status transaksi → kebenaran = kontrak/event on-chain.
+- Hanya Hardhat local; **tidak ada uang sungguhan** dan tidak ada deploy testnet/mainnet.
+
+## Lisensi
+
+MIT — untuk keperluan edukasi UAS.
