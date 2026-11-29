@@ -108,9 +108,9 @@ export async function attachEvidenceTx(evidenceId: number, txHash: string): Prom
   if (!res.ok) throw new Error(`Gagal mencatat tx hash bukti (${res.status}).`);
 }
 
-/** URL publik file bukti (disediakan server melalui folder public). */
-export function evidenceUrl(row: OrderEvidenceRow): string {
-  return row.file_path.startsWith("http") ? row.file_path : `${baseUrl()}${row.file_path}`;
+/** URL penyajian file bukti — lewat route ber-sesi (bukan path statis). */
+export function evidenceUrl(row: Pick<OrderEvidenceRow, "id">): string {
+  return `${baseUrl()}/api/evidence/file/${row.id}`;
 }
 
 export function evidenceStageLabel(stage: EvidenceStage): string {

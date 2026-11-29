@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
+import { Interface } from "ethers";
 import { getPool, errorMessage } from "@/lib/db";
 import { getSession, getUserWallet } from "@/lib/auth-local";
 import { CONTRACT_ADDRESS, getReadProvider, isContractConfigured } from "@/lib/chain";
+import { LogisticsABI } from "@/lib/abi";
 import type { OrderEvidenceRow } from "@/lib/orders/types";
 
 export const dynamic = "force-dynamic";
+
+const iface = new Interface(LogisticsABI as unknown as string[]);
 
 /** PATCH /api/evidence/[id] — simpan tx hash setelah transaksi on-chain berhasil. */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -76,9 +80,55 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       { status: 422 }
     );
   }
+
+  // 2) Transaksi harus sukses.
+  if (receipt.status !== 1) {
+    return NextResponse.json(
+      { error: "Transaksi gagal (receipt.status bukan 1)." },
+      { status: 422 }
+    );
+  }
+
+  // 3) Tujuan transaksi harus kontrak Logistics.
   if (!receipt.to || receipt.to.toLowerCase() !== CONTRACT_ADDRESS.toLowerCase()) {
     return NextResponse.json(
       { error: "Transaksi bukan transaksi ke kontrak Logistics." },
+      { status: 422 }
+    );
+  }
+
+  // 4) Pengirim transaksi harus wallet pemilik bukti (uploader).
+  if (receipt.from.toLowerCase() !== evidence.uploader_address.toLowerCase()) {
+    return NextResponse.json(
+      {
+        error: `Pengirim transaksi (${receipt.from}) bukan wallet pemilik bukti (${evidence.uploader_address}).`,
+      },
+      { status: 422 }
+    );
+  }
+
+  // 5) Harus ada event OrderUpdated dari kontrak dengan id = order_id bukti dan
+  //    evidenceHash = sha256 bukti (parse log via Interface dari LogisticsABI).
+  const expectedHash = evidence.sha256.toLowerCase();
+  const matched = receipt.logs.some((log) => {
+    if (log.address.toLowerCase() !== CONTRACT_ADDRESS.toLowerCase()) return false;
+    let parsed;
+    try {
+      parsed = iface.parseLog({ topics: [...log.topics], data: log.data });
+    } catch {
+      return false;
+    }
+    if (!parsed || parsed.name !== "OrderUpdated") return false;
+    const id = parsed.args.id as bigint;
+    const evidenceHash = String(parsed.args.evidenceHash).toLowerCase();
+    return id === BigInt(evidence.order_id) && evidenceHash === expectedHash;
+  });
+  if (!matched) {
+    return NextResponse.json(
+      {
+        error:
+          "Tidak ada event OrderUpdated dengan id dan evidenceHash yang cocok dengan bukti ini pada transaksi tersebut.",
+      },
       { status: 422 }
     );
   }

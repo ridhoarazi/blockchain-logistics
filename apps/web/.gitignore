@@ -28,6 +28,10 @@
 /public/uploads/*
 !/public/uploads/.gitkeep
 
+# evidence storage privat (di luar public/, jangan commit)
+/storage/order-evidence/*
+!/storage/order-evidence/.gitkeep
+
 # debug
 npm-debug.log*
 yarn-debug.log*

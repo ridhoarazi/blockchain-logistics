@@ -3,6 +3,7 @@ import { getPool, errorMessage } from "@/lib/db";
 import { getSession, getUserWallet } from "@/lib/auth-local";
 import { fetchOrder, isContractConfigured } from "@/lib/chain";
 import type { OrderEvidenceRow, OrderMetadataRow } from "@/lib/orders/types";
+import { evidenceFileUrl } from "@/lib/evidence-storage";
 
 export const dynamic = "force-dynamic";
 
@@ -66,7 +67,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       ? sanitizeOrderMetadata(metadata, sessionWithWallet, parties ?? metadataParties(metadata))
       : null;
     const evidence = (evidenceRows as OrderEvidenceRow[]).map((e) =>
-      entitled ? e : { ...e, file_path: undefined }
+      entitled ? { ...e, file_path: evidenceFileUrl(e.id) } : { ...e, file_path: undefined }
     );
 
     return NextResponse.json({

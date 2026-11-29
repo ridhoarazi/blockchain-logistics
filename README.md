@@ -10,7 +10,7 @@ Alur: **Buyer → Seller → Warehouse → Courier → Buyer (konfirmasi)** deng
 - **Frontend**: Next.js 16 (App Router, Turbopack), TypeScript, Tailwind CSS, shadcn Base UI
 - **Database**: MySQL lokal via Laragon (`mysql2` pool, query parameterized, migration SQL di repo)
 - **Auth Lokal**: bcrypt + jose (JWT), session cookie `bl-session` (httpOnly, sameSite=lax, 7 hari)
-- **File Upload**: Local filesystem `/public/uploads/order-evidence/` + metadata di MySQL
+- **File Upload**: Local filesystem `apps/web/storage/order-evidence/` (privat, di luar `public/`) + metadata di MySQL; file disajikan via `GET /api/evidence/file/[id]` yang memeriksa sesi + pihak order
 - **Wallet**: MetaMask → Hardhat Local (chainId 31337, RPC `http://127.0.0.1:8545`)
 
 ## Struktur Project
@@ -28,8 +28,10 @@ blockchain-logistics/
 │   │   └── lib/         # Utilities (db, auth, chain, orders, wallet)
 │   ├── sql/
 │   │   └── schema.sql   # MySQL migration
+│   ├── storage/
+│   │   └── order-evidence/ # File bukti privat (di luar public/, di-gitignore)
 │   ├── public/
-│   │   └── uploads/     # File upload lokal
+│   │   └── uploads/     # (legacy) upload lama
 │   ├── .env.example
 │   └── package.json
 ├── hardhat.config.cjs
@@ -201,7 +203,11 @@ bukan dari metadata off-chain atau input klien.
 
 7. **PATCH Evidence (tx hash)**
    - Setelah transaksi on-chain (pack/ship/deliver/confirm), pemilik bukti (uploader) atau admin mengirim `PATCH /api/evidence/[id] {on_chain_tx}`.
-   - Validasi: tx ada (receipt), `receipt.to == CONTRACT_ADDRESS`. Tolak 422 jika tidak.
+   - Validasi wajib: receipt ada dan `receipt.status === 1`; `receipt.to == CONTRACT_ADDRESS`; `receipt.from` = wallet uploader bukti (lowercase); ada event `OrderUpdated` dari kontrak dengan `id == order_id` bukti dan `evidenceHash == sha256` bukti (di-parse via `Interface` dari `LogisticsABI`). Tolak 422 dengan pesan jelas jika salah satu gagal.
+
+8. **Akses File Bukti (privat)**
+   - File bukti disimpan di `apps/web/storage/order-evidence/<orderId>/` — **di luar `public/`**, tidak bisa diakses lewat URL statis.
+   - Unduh/lihat lewat `GET /api/evidence/file/[id]`: wajib sesi; hanya admin atau wallet (dari DB) yang termasuk 4 pihak order (alamat on-chain) yang boleh. Non-pihak → 403; tanpa sesi → 401. Respons memakai `Content-Type` dari `mime_type` dan `Content-Disposition: inline`.
 
 ---
 
@@ -274,7 +280,7 @@ Status transaksi & escrow **hanya** dibaca dari smart contract. MySQL hanya untu
 | `NEXT_PUBLIC_RPC_URL` | RPC Hardhat (`http://127.0.0.1:8545`) | Ya |
 | `NEXT_PUBLIC_CONTRACT_ADDRESS` | Alamat `Logistics.sol` hasil deploy | Ya |
 | `NEXT_PUBLIC_APP_URL` | Base URL app (`http://localhost:3000`) | Ya |
-| `TRUST_PROXY` | Set `true` hanya jika di balik reverse proxy tepercaya; mengaktifkan pembacaan `x-forwarded-for` untuk rate limiter | Tidak |
+| `TRUST_PROXY` | Set `true` hanya jika di balik reverse proxy tepercaya; mengaktifkan pembacaan `x-forwarded-for` untuk rate limiter. **Tanpa `TRUST_PROXY=true`, semua request tanpa proxy memakai bucket `"local"` yang sama** (satu bucket bersama untuk semua klien) | Tidak |
 
 **JANGAN** commit `.env.local` berisi secret asli (sudah di-gitignore).
 
@@ -287,8 +293,26 @@ Status transaksi & escrow **hanya** dibaca dari smart contract. MySQL hanya untu
 | Contract address tidak cocok | Deploy ulang `npm run deploy:local`, copy address baru ke `.env.local`, restart `npm run dev` |
 | MetaMask "wrong network" | Tambah network Hardhat Local (chainId 31337), switch ke network itu |
 | "Insufficient funds" | Import akun Hardhat dari private key yang dicetak `npm run node` (jangan simpan di repo) |
-| File upload gagal | Cek folder `apps/web/public/uploads/order-evidence/` writable, ukuran ≤ 10 MB, tipe JPG/PNG/WEBP/PDF |
+| File upload gagal | Cek folder `apps/web/storage/order-evidence/` writable, ukuran ≤ 10 MB, tipe JPG/PNG/WEBP/PDF |
 | Build/TypeScript error | Jalankan `npx tsc --noEmit` dan `npm run lint` untuk detail |
+
+## Migrasi File Bukti Lama (Selesai)
+
+| Baris `order_evidence` | Tindakan | Keterangan |
+|---|---|---|
+| id 3–9 (order 1) | Dipindah `public/uploads/order-evidence/1/` → `storage/order-evidence/1/`, `file_path` di-URL-kan | GET route kini layani file |
+| id 1–2 (order 7) | File sumber sudah hilang sebelum reset | `file_path` ditinggal legacy; GET merespon 404 ("File bukti tidak ditemukan") secara sengaja |
+
+## Reset Chain Ulang (Reproduktif)
+
+Setelah `npm run node` (Hardhat fresh):
+
+1. `npm run deploy:local` → salin alamat baru ke `.env.local` (`NEXT_PUBLIC_CONTRACT_ADDRESS`)
+2. Restart `npm run dev`
+3. `npm run demo:local` → seed order 1–2 on-chain
+4. Sinkronkan `order_metadata` agar alamat 4 pihak order sesuai on-chain (buyer, seller, warehouse, courier), lalu upload bukti baru lewat UI/API.
+
+Contract address dan alamat pihak order selalu dicek terhadap RPC lokal, tidak disimpan statis di kode.
 
 ## Catatan Keamanan (Demo Only)
 

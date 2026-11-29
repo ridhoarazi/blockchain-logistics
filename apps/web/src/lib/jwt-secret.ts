@@ -5,7 +5,6 @@
  * dan minimal 32 karakter. Di development, fallback diizinkan dengan
  * peringatan di console agar tidak accidentally commit secret asli.
  */
-import { createHash } from "node:crypto";
 
 const DEFAULT_DEV_SECRET = "dev-secret-change-in-production";
 
@@ -38,13 +37,4 @@ export function getJwtSecret(): Uint8Array {
   }
 
   return new TextEncoder().encode(raw.trim());
-}
-
-/**
- * Hash SHA-256 dari secret untuk digunakan sebagai kunci sinkron di beberapa
- * modul yang memerlukan representasi deterministik (opsional).
- */
-export function getJwtSecretHash(): string {
-  const secret = getJwtSecret();
-  return createHash("sha256").update(secret).digest("hex");
 }

@@ -6,6 +6,7 @@ import { getPool, errorMessage } from "@/lib/db";
 import { getSession, getUserWallet } from "@/lib/auth-local";
 import { fetchOrder } from "@/lib/chain";
 import { isAddress, isStage, type OrderEvidenceRow } from "@/lib/orders/types";
+import { evidenceFileUrl, relativeStoragePath, resolveEvidencePath } from "@/lib/evidence-storage";
 
 export const dynamic = "force-dynamic";
 
@@ -34,9 +35,10 @@ function safeName(name: string): string {
  * POST /api/evidence (multipart/form-data)
  * field: orderId, stage, uploaderAddress, file
  *
- * File disimpan di public/uploads/order-evidence/<orderId>/ agar bisa dibuka
- * lewat URL statis. SHA-256 dihitung di server dari byte file yang benar-benar
- * tersimpan, lalu dipakai sebagai evidence hash on-chain.
+ * File disimpan di storage/order-evidence/<orderId>/ (di luar public/) agar
+ * hanya bisa diakses lewat GET /api/evidence/file/[id] yang memeriksa sesi.
+ * SHA-256 dihitung di server dari byte file yang benar-benar tersimpan, lalu
+ * dipakai sebagai evidence hash on-chain.
  */
 export async function POST(request: Request) {
   let form: FormData;
@@ -157,16 +159,73 @@ export async function POST(request: Request) {
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
+
+  // Validasi magic bytes (isi file) terhadap file.type yang dinyatakan klien.
+  // Dicek sebelum hash dihitung dan sebelum file ditulis ke disk.
+  const magicOk = (() => {
+    const t = file.type;
+    if (t === "image/jpeg") {
+      return buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    }
+    if (t === "image/png") {
+      return (
+        buffer.length >= 8 &&
+        buffer[0] === 0x89 &&
+        buffer[1] === 0x50 &&
+        buffer[2] === 0x4e &&
+        buffer[3] === 0x47 &&
+        buffer[4] === 0x0d &&
+        buffer[5] === 0x0a &&
+        buffer[6] === 0x1a &&
+        buffer[7] === 0x0a
+      );
+    }
+    if (t === "image/webp") {
+      return (
+        buffer.length >= 12 &&
+        buffer[0] === 0x52 && // 'R'
+        buffer[1] === 0x49 && // 'I'
+        buffer[2] === 0x46 && // 'F'
+        buffer[3] === 0x46 && // 'F'
+        buffer[8] === 0x57 && // 'W'
+        buffer[9] === 0x45 && // 'E'
+        buffer[10] === 0x42 && // 'B'
+        buffer[11] === 0x50 // 'P'
+      );
+    }
+    if (t === "application/pdf") {
+      return (
+        buffer.length >= 5 &&
+        buffer[0] === 0x25 && // '%'
+        buffer[1] === 0x50 && // 'P'
+        buffer[2] === 0x44 && // 'D'
+        buffer[3] === 0x46 && // 'F'
+        buffer[4] === 0x2d // '-'
+      );
+    }
+    return false;
+  })();
+  if (!magicOk) {
+    return NextResponse.json(
+      { error: "Isi file tidak sesuai tipe yang dinyatakan." },
+      { status: 415 }
+    );
+  }
+
   const sha256 = `0x${createHash("sha256").update(buffer).digest("hex")}`;
 
   const fileName = `${Date.now()}-${randomUUID().slice(0, 8)}-${safeName(file.name)}`;
-  const relativeDir = path.posix.join("uploads", "order-evidence", String(orderId));
-  const absoluteDir = path.join(process.cwd(), "public", relativeDir);
-  const absolutePath = path.join(absoluteDir, fileName);
-  const filePath = `/${relativeDir}/${fileName}`;
+  const relativePath = relativeStoragePath(orderId, fileName);
+  const absolutePath = resolveEvidencePath(relativePath);
+  if (!absolutePath) {
+    return NextResponse.json(
+      { error: "Path penyimpanan file tidak valid." },
+      { status: 500 }
+    );
+  }
 
   try {
-    await mkdir(absoluteDir, { recursive: true });
+    await mkdir(path.dirname(absolutePath), { recursive: true });
     await writeFile(absolutePath, buffer);
   } catch (error) {
     return NextResponse.json(
@@ -186,7 +245,7 @@ export async function POST(request: Request) {
         stage,
         uploaderAddress.trim(),
         safeName(file.name),
-        filePath,
+        relativePath,
         file.type,
         buffer.length,
         sha256,
@@ -195,7 +254,8 @@ export async function POST(request: Request) {
     const insertId = (result as { insertId: number }).insertId;
     const [rows] = await pool.query("select * from order_evidence where id = ?", [insertId]);
     const row = (rows as OrderEvidenceRow[])[0];
-    return NextResponse.json(row, { status: 201 });
+    // file_path di respons = URL route penyajian (bukan path fisik).
+    return NextResponse.json({ ...row, file_path: evidenceFileUrl(insertId) }, { status: 201 });
   } catch (error) {
     // file sudah tersimpan tapi metadata gagal → hapus supaya tidak jadi orphan
     await unlink(absolutePath).catch(() => undefined);

@@ -20,8 +20,20 @@ interface RateLimitEntry {
   resetAt: number; // timestamp ms
 }
 
-const ipEmailMap = new Map<string, RateLimitEntry>();
-const ipMap = new Map<string, RateLimitEntry>();
+const globalForLimit = globalThis as unknown as {
+  __rateLimitIpEmail?: Map<string, RateLimitEntry>;
+  __rateLimitIp?: Map<string, RateLimitEntry>;
+};
+
+function ipEmailMap(): Map<string, RateLimitEntry> {
+  if (!globalForLimit.__rateLimitIpEmail) globalForLimit.__rateLimitIpEmail = new Map();
+  return globalForLimit.__rateLimitIpEmail;
+}
+
+function ipMap(): Map<string, RateLimitEntry> {
+  if (!globalForLimit.__rateLimitIp) globalForLimit.__rateLimitIp = new Map();
+  return globalForLimit.__rateLimitIp;
+}
 
 const MAX_ATTEMPTS = 10; // per IP + email
 const IP_MAX_ATTEMPTS = 30; // per IP saja
@@ -57,7 +69,7 @@ function getClientIp(req: Request): string {
 /** Bersihkan entry kedaluwarsa agar Map tidak terus membesar. */
 function cleanupExpired(): void {
   const now = Date.now();
-  for (const map of [ipEmailMap, ipMap]) {
+  for (const map of [ipEmailMap(), ipMap()]) {
     for (const [key, entry] of map.entries()) {
       if (entry.resetAt < now) {
         map.delete(key);
@@ -92,11 +104,11 @@ export function checkRateLimit(req: Request, email: string): {
   const emailKey = `${ip}:${normalizeEmail(email)}`;
   const now = Date.now();
 
-  const emailEntry = current(ipEmailMap, emailKey, now);
-  const ipEntry = current(ipMap, ip, now);
+  const emailEntry = current(ipEmailMap(), emailKey, now);
+  const ipEntry = current(ipMap(), ip, now);
 
   // Lapis 1: per IP + email.
-  if (emailEntry.count > MAX_ATTEMPTS) {
+  if (emailEntry.count >= MAX_ATTEMPTS) {
     return {
       allowed: false,
       remaining: 0,
@@ -132,11 +144,11 @@ export function recordFailedAttempt(req: Request, email: string): void {
   const emailKey = `${ip}:${normalizeEmail(email)}`;
   const now = Date.now();
 
-  const emailEntry = current(ipEmailMap, emailKey, now);
-  const ipEntry = current(ipMap, ip, now);
+  const emailEntry = current(ipEmailMap(), emailKey, now);
+  const ipEntry = current(ipMap(), ip, now);
 
-  ipEmailMap.set(emailKey, { count: emailEntry.count + 1, resetAt: emailEntry.resetAt });
-  ipMap.set(ip, { count: ipEntry.count + 1, resetAt: ipEntry.resetAt });
+  ipEmailMap().set(emailKey, { count: emailEntry.count + 1, resetAt: emailEntry.resetAt });
+  ipMap().set(ip, { count: ipEntry.count + 1, resetAt: ipEntry.resetAt });
 }
 
 /**
@@ -146,5 +158,5 @@ export function recordFailedAttempt(req: Request, email: string): void {
 export function resetKey(req: Request, email: string): void {
   const ip = getClientIp(req);
   const emailKey = `${ip}:${normalizeEmail(email)}`;
-  ipEmailMap.delete(emailKey);
+  ipEmailMap().delete(emailKey);
 }
