@@ -1,14 +1,13 @@
 import Link from "next/link";
-import { headers } from "next/headers";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { StatusBadge } from "@/components/orders/order-status";
-import { QrShare } from "@/components/orders/qr";
 import { fetchOrder, isContractConfigured } from "@/lib/chain";
 import { getPool } from "@/lib/db";
 import type { OnChainOrder } from "@/lib/abi";
+import { Timeline } from "@/components/orders/timeline";
+import { getStatusLabel, OrderStatus } from "@/lib/abi";
 
 // Tracking publik: HANYA status enum kontrak (Paid, Accepted, Packed, InTransit,
 // Delivered, Completed, Cancelled) + item_name. Tanpa data penerima, alamat,
@@ -53,17 +52,12 @@ export default async function TrackPage({ params }: { params: Promise<{ id: stri
     error = e instanceof Error ? e.message : "Gagal membaca data on-chain.";
   }
 
-  const h = await headers();
-  const host = h.get("host") ?? "localhost:3000";
-  const proto = h.get("x-forwarded-proto") ?? "http";
-  const trackUrl = `${proto}://${host}/track/${orderId}`;
-
   return (
     <div className="min-h-screen bg-background">
-      <main className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
         <div>
           <p className="text-sm text-muted-foreground">Tracking publik</p>
-          <h1 className="text-3xl font-bold tracking-tight">Order #{id}</h1>
+          <h1 className="text-[28px] font-semibold tracking-tight">Order #{id}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Halaman ini hanya menampilkan status order dari smart contract. Tidak ada data pribadi
             pengiriman.
@@ -79,29 +73,23 @@ export default async function TrackPage({ params }: { params: Promise<{ id: stri
 
         {order && (
           <>
-            <Card>
+            <Card className="shadow-sm">
               <CardHeader className="gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <CardTitle className="text-lg">Status saat ini</CardTitle>
-                  <StatusBadge status={order.status} />
+                  <CardTitle className="text-[16px] font-semibold">Status saat ini</CardTitle>
+                  <Badge variant="secondary" className="px-2 py-0.5">
+                    {getStatusLabel(order.status)}
+                  </Badge>
                 </div>
-                <CardDescription>
+                <CardDescription className="text-sm">
                   {itemName ? `Barang: ${itemName}` : "Nama barang tidak tersedia."}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="text-sm text-muted-foreground">
-                Status dibaca langsung dari smart contract Logistics (Paid, Accepted, Packed, In
-                Transit, Delivered, Completed, Cancelled).
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">QR tracking</CardTitle>
-                <CardDescription>Bagikan tautan ini untuk melacak paket.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <QrShare url={trackUrl} />
+              <CardContent className="space-y-4">
+                <Timeline
+                  currentStatus={Number(order.status)}
+                  cancelled={Number(order.status) === OrderStatus.Cancelled}
+                />
               </CardContent>
             </Card>
 
@@ -112,9 +100,7 @@ export default async function TrackPage({ params }: { params: Promise<{ id: stri
               <Link href="/dashboard/orders">
                 <Button variant="ghost">Buka dashboard</Button>
               </Link>
-              <Badge variant="outline" className="self-center">
-                chain 31337
-              </Badge>
+              <Badge variant="outline" className="self-center">chain 31337</Badge>
             </div>
           </>
         )}

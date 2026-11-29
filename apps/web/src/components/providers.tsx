@@ -2,15 +2,15 @@
 
 import { ReactNode } from "react";
 import { WalletProvider } from "@/lib/wallet";
-import { DemoRoleProvider } from "@/lib/demo-role";
 import { AuthProvider } from "@/lib/auth-context";
+import { Toaster } from "@/components/ui/toast";
 
 export function Providers({ children }: { children: ReactNode }) {
   return (
     <WalletProvider>
-      <DemoRoleProvider>
-        <AuthProvider>{children}</AuthProvider>
-      </DemoRoleProvider>
+      <AuthProvider>
+        <Toaster>{children}</Toaster>
+      </AuthProvider>
     </WalletProvider>
   );
 }
