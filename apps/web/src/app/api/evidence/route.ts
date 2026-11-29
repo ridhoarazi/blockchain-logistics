@@ -3,7 +3,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getPool, errorMessage } from "@/lib/db";
-import { getSession } from "@/lib/auth-local";
+import { getSession, getUserWallet } from "@/lib/auth-local";
+import { fetchOrder } from "@/lib/chain";
 import { isAddress, isStage, type OrderEvidenceRow } from "@/lib/orders/types";
 
 export const dynamic = "force-dynamic";
@@ -69,6 +70,71 @@ export async function POST(request: Request) {
   if (!roleDiharapkan || (session.role !== "admin" && session.role !== roleDiharapkan)) {
     return NextResponse.json(
       { error: `Role ${session.role} tidak berwenang upload bukti tahap "${stage}".` },
+      { status: 403 }
+    );
+  }
+
+  // Wallet user diambil dari DB (bukan JWT — JWT bisa basi).
+  const wallet = await getUserWallet(session.id);
+  const sessionWallet = (wallet ?? "").toLowerCase();
+  if (session.role !== "admin" && sessionWallet !== uploaderAddress.trim().toLowerCase()) {
+    return NextResponse.json(
+      { error: "Wallet session tidak cocok dengan uploaderAddress." },
+      { status: 403 }
+    );
+  }
+
+  // Pastikan metadata order ada.
+  const pool = getPool();
+  const [metaRows] = await pool.query("select * from order_metadata where order_id = ?", [orderId]);
+  if (Array.isArray(metaRows) && metaRows.length === 0) {
+    return NextResponse.json({ error: `Order #${orderId} tidak ditemukan.` }, { status: 404 });
+  }
+  const orderMeta = (metaRows as Array<{ warehouse_address: string; courier_address: string; buyer_address: string }>)[0];
+
+  // Validasi uploaderAddress harus cocok dengan alamat role yang diharapkan untuk tahap ini.
+  const expectedAddressMap = {
+    pack: orderMeta.warehouse_address,
+    ship: orderMeta.courier_address,
+    deliver: orderMeta.courier_address,
+    receive: orderMeta.buyer_address,
+  } as const;
+  const expectedAddress = expectedAddressMap[stage as keyof typeof expectedAddressMap];
+  if (expectedAddress && uploaderAddress.trim().toLowerCase() !== expectedAddress.toLowerCase()) {
+    return NextResponse.json(
+      { error: `uploaderAddress tidak cocok dengan ${STAGE_ROLE[stage as keyof typeof STAGE_ROLE]} address untuk order ini.` },
+      { status: 403 }
+    );
+  }
+
+  // Validasi tambahan: alamat uploader harus cocok dengan data on-chain (sumber kebenaran hak akses).
+  let onChain;
+  try {
+    onChain = await fetchOrder(orderId);
+  } catch (error) {
+    return NextResponse.json(
+      { error: `Gagal membaca data order on-chain: ${errorMessage(error)}` },
+      { status: 502 }
+    );
+  }
+  if (!onChain) {
+    return NextResponse.json({ error: `Order #${orderId} tidak ditemukan di kontrak.` }, { status: 404 });
+  }
+  const onChainExpectedMap = {
+    pack: onChain.warehouse,
+    ship: onChain.courier,
+    deliver: onChain.courier,
+    receive: onChain.buyer,
+  } as const;
+  const onChainExpected = onChainExpectedMap[stage as keyof typeof onChainExpectedMap];
+  if (
+    onChainExpected &&
+    uploaderAddress.trim().toLowerCase() !== onChainExpected.toLowerCase()
+  ) {
+    return NextResponse.json(
+      {
+        error: `uploaderAddress tidak cocok dengan ${STAGE_ROLE[stage as keyof typeof STAGE_ROLE]} address on-chain untuk order ini.`,
+      },
       { status: 403 }
     );
   }

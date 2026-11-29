@@ -22,7 +22,9 @@ CREATE TABLE IF NOT EXISTS users (
   wallet_address    CHAR(42)        NULL,
   created_at        TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at        TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP
-                                    ON UPDATE CURRENT_TIMESTAMP
+                                    ON UPDATE CURRENT_TIMESTAMP,
+  -- Satu wallet hanya boleh tertaut ke satu akun. NULL boleh berulang (belum tertaut).
+  UNIQUE KEY users_wallet_address_unique (wallet_address)
 ) ENGINE = InnoDB;
 
 CREATE TABLE IF NOT EXISTS order_metadata (

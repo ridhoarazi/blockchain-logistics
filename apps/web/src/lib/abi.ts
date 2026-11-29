@@ -11,7 +11,6 @@ export const LogisticsABI = [
   "function rolesOf(address account) external view returns (bool,bool,bool)",
   "function orderCount() external view returns (uint256)",
   "function getOrder(uint256 id) external view returns (tuple(address buyer, address seller, address warehouse, address courier, uint256 amount, uint8 status, bytes32 evidenceHash))",
-  "function orders(uint256) external view returns (tuple(address buyer, address seller, address warehouse, address courier, uint256 amount, uint8 status, bytes32 evidenceHash))",
   "function admin() external view returns (address)",
   "event OrderUpdated(uint256 indexed id, uint8 status, address indexed actor, bytes32 evidenceHash)",
 ] as const;

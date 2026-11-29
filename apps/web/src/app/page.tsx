@@ -66,7 +66,7 @@ export default function Home() {
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-4xl mx-auto">
             {[
-              { label: "Next.js 15", desc: "App Router, RSC, TS" },
+              { label: "Next.js 16", desc: "App Router, RSC, TS" },
               { label: "Tailwind v4", desc: "CSS-first, design tokens" },
               { label: "shadcn/ui", desc: "Accessible components" },
               { label: "MySQL (Laragon)", desc: "Database lokal" },

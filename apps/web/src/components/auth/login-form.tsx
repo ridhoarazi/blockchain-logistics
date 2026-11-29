@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Truck, Mail, Lock, User } from "lucide-react";
+import { Truck } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 
 export function LoginForm() {
@@ -20,7 +20,7 @@ export function LoginForm() {
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"admin" | "buyer" | "seller" | "warehouse" | "courier">("buyer");
+  const [role, setRole] = useState<"buyer" | "seller" | "warehouse" | "courier">("buyer");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -130,7 +130,6 @@ export function LoginForm() {
                   <option value="seller">Seller — Terima order & siapkan barang</option>
                   <option value="warehouse">Warehouse — Kemas & unggah bukti packing</option>
                   <option value="courier">Courier — Kirim & antar barang</option>
-                  <option value="admin">Admin — Atur role wallet</option>
                 </select>
               </div>
             )}

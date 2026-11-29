@@ -1,10 +1,8 @@
 "use client";
 
-import Link from "next/link";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { AlertCircle, CheckCircle, Wallet, Database, FileText } from "lucide-react";
+import { AlertCircle, Wallet, Database, FileText } from "lucide-react";
 import { useDemoRole } from "@/lib/demo-role";
 
 export default function DemoPage() {

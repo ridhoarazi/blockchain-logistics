@@ -1,10 +1,18 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/lib/auth-local";
+import { getSession, getUserWallet } from "@/lib/auth-local";
 
+export const dynamic = "force-dynamic";
+
+/**
+ * GET /api/auth/me
+ * Mengembalikan user sesi + wallet_address TERBARU dari DB (bukan dari JWT,
+ * karena JWT bisa basi setelah wallet ditautkan).
+ */
 export async function GET() {
   const user = await getSession();
   if (!user) {
     return NextResponse.json({ user: null }, { status: 401 });
   }
-  return NextResponse.json({ user });
+  const wallet = await getUserWallet(user.id);
+  return NextResponse.json({ user: { ...user, wallet_address: wallet } });
 }

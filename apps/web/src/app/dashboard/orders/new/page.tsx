@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { parseEther, formatEther } from "ethers";
+import { parseEther } from "ethers";
 import { useWallet } from "@/lib/wallet";
 import { insertMetadata } from "@/lib/orders/data";
 import { useAuth } from "@/lib/auth-context";
@@ -48,7 +48,7 @@ const EMPTY: FormData = {
 };
 
 export default function NewOrderPage() {
-  const { contract, signer, address, isConnected, hasWallet, connect } = useWallet();
+  const { contract, signer, address, isConnected, hasWallet } = useWallet();
   const { user, loading: authLoading } = useAuth();
   const [form, setForm] = useState<FormData>(EMPTY);
   const [submitting, setSubmitting] = useState(false);

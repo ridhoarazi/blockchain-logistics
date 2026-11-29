@@ -76,6 +76,24 @@ cp .env.example .env.local
 # NEXT_PUBLIC_CONTRACT_ADDRESS diisi setelah deploy kontrak (langkah 6)
 ```
 
+### 4b. Membuat Admin (di luar signup publik)
+
+Signup publik hanya memperbolehkan role `buyer`, `seller`, `warehouse`, dan `courier`. Untuk membuat akun admin, gunakan script CLI agar password tidak masuk ke shell history:
+
+```bash
+cd apps/web
+node scripts/create-admin.mjs admin@demo.local
+# Masukkan password saat diminta (input tidak ditampilkan)
+```
+
+Script akan:
+- Validasi email dan password (min 6 karakter, maks 72 karakter).
+- Hash password dengan bcrypt (cost 10).
+- Insert ke tabel `users` dengan `role='admin'` dan `wallet_address=NULL`.
+- Menolak jika email sudah terdaftar.
+
+Selain via script, admin juga dapat dibuat langsung lewat database (MySQL) dengan password yang sudah di-hash bcrypt.
+
 Contoh `.env.local`:
 ```env
 DATABASE_URL=mysql://root:@127.0.0.1:3306/blockchain_logistics
@@ -115,7 +133,7 @@ Membuat 6 order on-chain (#1 Completed, #2–#6 berbagai stage).
    - RPC URL: `http://127.0.0.1:8545`
    - Chain ID: `31337`
    - Currency: `ETH`
-2. Import account: private key Hardhat default `0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80` (account #0, 10000 ETH) atau account lain dari `npm run node` output.
+2. Import account: gunakan private key dari output `npm run node` (akun Hardhat lokal, mis. account #0 / 10000 ETH). Private key dicetak di terminal Hardhat itu sendiri — jangan commit atau simpan di repo.
 
 ### 7. Frontend Development
 **Terminal 3**:
@@ -137,6 +155,55 @@ Buka http://localhost:3000
    - Buyer (status Paid): **Batalkan** (`cancel()` → refund)
 5. **Tracking Publik** `/track/[id]` — lihat status kontrak + QR code
 6. **Admin Role** `/dashboard/admin/roles` — set role wallet on-chain via `setRoles()`
+
+## Alur Penggunaan (End-to-End)
+
+Berikut alur lengkap dari signup hingga order selesai, sesuai prinsip UAS:
+hak akses diturunkan dari data on-chain + wallet terverifikasi tanda tangan,
+bukan dari metadata off-chain atau input klien.
+
+1. **Signup & Login**
+   - Akses `/login` → pilih `Register` → isi email, password, role (`buyer`/`seller`/`warehouse`/`courier`).
+   - Role `admin` **tidak** bisa via signup publik; gunakan script CLI `node scripts/create-admin.mjs <email>`.
+   - Login → dapat session cookie `bl-session` (HttpOnly, 7 hari).
+
+2. **Tautkan Wallet (Wajib sebelum buat order / upload bukti)**
+   - Di header dashboard (atau halaman profil) klik **"Tautkan wallet"**.
+   - Frontend memanggil `GET /api/auth/wallet/nonce` → dapat pesan berisi nonce acak.
+   - `signer.signMessage(pesan)` → signature.
+   - `POST /api/auth/wallet` `{address, signature}` → server verifikasi `ethers.verifyMessage`.
+   - Lolos: wallet disimpan ke DB (`users.wallet_address`, lowercase), session JWT bisa basi → refresh `/api/auth/me` menampilkan wallet terbaru.
+   - Satu wallet hanya satu akun (UNIQUE index). Coba tautkan sama ke akun lain → `409`.
+
+3. **Admin Set Role On-Chain**
+   - Login sebagai admin → `/dashboard/admin/roles`.
+   - Masukkan alamat wallet user → pilih role (Seller/Warehouse/Courier/Buyer) → klik **Set Role**.
+   - Transaksi `setRoles()` on-chain → event `RoleUpdated`.
+   - Role on-chain inilah yang divalidasi kontrak saat transisi status (`require(msg.sender == role)`).
+   - Role di database (`users.role`) bersifat metadata; bukan sumber kebenaran.
+
+4. **Buat Order (Buyer)**
+   - Login sebagai buyer (wallet sudah tertaut & punya role Buyer on-chain).
+   - `/dashboard/orders/new` → isi form barang & alamat.
+   - Klik **Bayar & Buat Order** → MetaMask `buy(metadataHash, amount)` → status on-chain `Paid`.
+   - Server POST `/api/orders` → validasi on-chain (`getOrder(id)`): order ada, status bukan None, buyer on-chain = wallet user, address/amount body cocok on-chain.
+   - Metadata disimpan ke MySQL dengan alamat **dari on-chain** (sumber kebenaran).
+
+5. **Alur Order (Seller → Warehouse → Courier → Buyer)**
+   - **Seller** (`accept()`): status `Accepted`.
+   - **Warehouse** (`pack()` + upload bukti): status `Packed`. Upload: `POST /api/evidence` stage `pack` — validasi wallet = warehouse on-chain, uploaderAddress = warehouse on-chain.
+   - **Courier** (`ship()` + bukti): status `InTransit`. Upload stage `ship` — validasi courier on-chain.
+   - **Courier** (`deliver()` + bukti): status `Delivered`. Upload stage `deliver` — validasi courier on-chain.
+   - **Buyer** (`confirm()`): status `Completed` → escrow cair ke Seller.
+
+6. **Tracking Publik**
+   - `/track/[id]` terbuka tanpa login. Hanya status on-chain + `item_name` dari metadata (tanpa PII, event, timestamp).
+
+7. **PATCH Evidence (tx hash)**
+   - Setelah transaksi on-chain (pack/ship/deliver/confirm), pemilik bukti (uploader) atau admin mengirim `PATCH /api/evidence/[id] {on_chain_tx}`.
+   - Validasi: tx ada (receipt), `receipt.to == CONTRACT_ADDRESS`. Tolak 422 jika tidak.
+
+---
 
 ## Fitur yang Berfungsi (Verified)
 
@@ -207,6 +274,7 @@ Status transaksi & escrow **hanya** dibaca dari smart contract. MySQL hanya untu
 | `NEXT_PUBLIC_RPC_URL` | RPC Hardhat (`http://127.0.0.1:8545`) | Ya |
 | `NEXT_PUBLIC_CONTRACT_ADDRESS` | Alamat `Logistics.sol` hasil deploy | Ya |
 | `NEXT_PUBLIC_APP_URL` | Base URL app (`http://localhost:3000`) | Ya |
+| `TRUST_PROXY` | Set `true` hanya jika di balik reverse proxy tepercaya; mengaktifkan pembacaan `x-forwarded-for` untuk rate limiter | Tidak |
 
 **JANGAN** commit `.env.local` berisi secret asli (sudah di-gitignore).
 
@@ -218,7 +286,7 @@ Status transaksi & escrow **hanya** dibaca dari smart contract. MySQL hanya untu
 | `DATABASE_URL` salah | Cek `.env.local`, format: `mysql://root:@127.0.0.1:3306/blockchain_logistics` |
 | Contract address tidak cocok | Deploy ulang `npm run deploy:local`, copy address baru ke `.env.local`, restart `npm run dev` |
 | MetaMask "wrong network" | Tambah network Hardhat Local (chainId 31337), switch ke network itu |
-| "Insufficient funds" | Import Hardhat account #0 private key: `0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80` |
+| "Insufficient funds" | Import akun Hardhat dari private key yang dicetak `npm run node` (jangan simpan di repo) |
 | File upload gagal | Cek folder `apps/web/public/uploads/order-evidence/` writable, ukuran ≤ 10 MB, tipe JPG/PNG/WEBP/PDF |
 | Build/TypeScript error | Jalankan `npx tsc --noEmit` dan `npm run lint` untuk detail |
 

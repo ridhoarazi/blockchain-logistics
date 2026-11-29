@@ -42,25 +42,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setHasWallet(true);
     const prov = new BrowserProvider(eth as never);
     setProvider(prov);
-    // Sesi wallet yang masih aktif di MetaMask — jaga agar refresh tidak memutus koneksi.
-    void (async () => {
-      try {
-        const accounts: string[] = await prov.send("eth_requestAccounts", []);
-        if (accounts.length > 0) {
-          const s = await prov.getSigner();
-          const addr = await s.getAddress();
-          const bal = await prov.getBalance(addr);
-          const net = await prov.getNetwork();
-          setSigner(s);
-          setAddress(addr);
-          setBalance(formatEther(bal));
-          setChainId(Number(net.chainId));
-          setIsConnected(true);
-        }
-      } catch {
-        // Belum ada akun yang diizinkan — tunggu user klik Connect Wallet.
-      }
-    })();
+    // Sesi wallet yang masih aktif di MetaMask — gunakan eth_accounts (bukan
+    // eth_requestAccounts) agar refresh tidak memaksa user setuju ulang.
+    refreshFrom(prov).catch(() => {
+      // Belum ada akun yang diizinkan — tunggu user klik Connect Wallet.
+    });
   }, []);
   /* eslint-enable react-hooks/set-state-in-effect */
 
@@ -74,7 +60,6 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // Reaksi terhadap perubahan akun / jaringan dari wallet (MetaMask).
-  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (typeof window === "undefined") return;
     const eth = (window as unknown as Record<string, unknown>).ethereum as
@@ -93,44 +78,26 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         setIsConnected(false);
         return;
       }
-      void (async () => {
-        if (!provider) return;
-        try {
-          const s = await provider.getSigner();
-          const addr = await s.getAddress();
-          const bal = await provider.getBalance(addr);
-          const net = await provider.getNetwork();
-          setSigner(s);
-          setAddress(addr);
-          setBalance(formatEther(bal));
-          setChainId(Number(net.chainId));
-          setIsConnected(true);
-        } catch {
-          setSigner(null);
-          setAddress(null);
-          setIsConnected(false);
-        }
-      })();
+      if (!provider) return;
+      const newProv = new BrowserProvider(eth as never);
+      setProvider(newProv);
+      refreshFrom(newProv).catch(() => {
+        setSigner(null);
+        setAddress(null);
+        setIsConnected(false);
+      });
     };
 
     const handleChainChanged = () => {
-      // Muat ulang state jaringan; signer/provider perlu disegarkan.
-      void (async () => {
-        if (!provider) return;
-        try {
-          const net = await provider.getNetwork();
-          setChainId(Number(net.chainId));
-          const s = await provider.getSigner();
-          const addr = await s.getAddress();
-          const bal = await provider.getBalance(addr);
-          setSigner(s);
-          setAddress(addr);
-          setBalance(formatEther(bal));
-          setIsConnected(true);
-        } catch {
-          // wallet berpindah ke jaringan tanpa akun aktif — biarkan state apa adanya
-        }
-      })();
+      // Jaringan berubah: buat provider baru agar ethers v6 tidak melempar
+      // "underlying network changed". Set provider baru, lalu ambil signer +
+      // network dari provider baru.
+      if (!provider) return;
+      const newProv = new BrowserProvider(eth as never);
+      setProvider(newProv);
+      refreshFrom(newProv).catch(() => {
+        // wallet berpindah ke jaringan tanpa akun aktif — biarkan state apa adanya
+      });
     };
 
     eth.on("accountsChanged", handleAccountsChanged as never);
@@ -140,22 +107,30 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       eth.removeListener?.("chainChanged", handleChainChanged as never);
     };
   }, [provider]);
-  /* eslint-enable react-hooks/set-state-in-effect */
+
+  /**
+   * Internal: refresh provider, signer, network, dan account dari `prov`.
+   * Digunakan oleh mount, accountsChanged, chainChanged, dan connect.
+   */
+  async function refreshFrom(prov: BrowserProvider) {
+    const s = await prov.getSigner();
+    const addr = await s.getAddress();
+    const bal = await prov.getBalance(addr);
+    const net = await prov.getNetwork();
+    setSigner(s);
+    setAddress(addr);
+    setBalance(formatEther(bal));
+    setChainId(Number(net.chainId));
+    setIsConnected(true);
+  }
 
   const connect = async () => {
     if (!provider) return;
     try {
+      // eth_requestAccounts hanya dipakai saat user memicu Connect Wallet.
       const accounts: string[] = await provider.send("eth_requestAccounts", []);
       if (accounts.length === 0) return;
-      const s = await provider.getSigner();
-      const addr = await s.getAddress();
-      const bal = await provider.getBalance(addr);
-      const net = await provider.getNetwork();
-      setSigner(s);
-      setAddress(addr);
-      setBalance(formatEther(bal));
-      setChainId(Number(net.chainId));
-      setIsConnected(true);
+      await refreshFrom(provider);
     } catch {
       // User menolak permintaan koneksi di wallet — biarkan state belum terhubung.
     }

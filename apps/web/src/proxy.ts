@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { getJwtSecret } from "@/lib/jwt-secret";
+import { jwtVerify } from "jose";
 
 const COOKIE_NAME = "bl-session";
 
-export async function middleware(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   const protectedPaths = ["/dashboard"];
@@ -22,11 +24,7 @@ export async function middleware(req: NextRequest) {
   }
 
   try {
-    const JWT_SECRET = new TextEncoder().encode(
-      process.env.JWT_SECRET || "dev-secret-change-in-production"
-    );
-
-    const { jwtVerify } = await import("jose");
+    const JWT_SECRET = getJwtSecret();
     const { payload } = await jwtVerify(token, JWT_SECRET);
 
     const response = NextResponse.next();

@@ -1,20 +1,33 @@
 import Link from "next/link";
 import { headers } from "next/headers";
-import { formatEther } from "ethers";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { OrderTimeline, StatusBadge } from "@/components/orders/order-status";
+import { StatusBadge } from "@/components/orders/order-status";
 import { QrShare } from "@/components/orders/qr";
-import {
-  fetchOrder,
-  fetchOrderEvents,
-  isContractConfigured,
-  shortAddress,
-  type OrderEvent,
-} from "@/lib/chain";
+import { fetchOrder, isContractConfigured } from "@/lib/chain";
+import { getPool } from "@/lib/db";
 import type { OnChainOrder } from "@/lib/abi";
+
+// Tracking publik: HANYA status enum kontrak (Paid, Accepted, Packed, InTransit,
+// Delivered, Completed, Cancelled) + item_name. Tanpa data penerima, alamat,
+// telepon, notes, event, timestamp, atau URL bukti.
+
+/** Ambil item_name saja dari metadata off-chain (kolom tunggal, tanpa PII). */
+async function fetchItemName(orderId: number): Promise<string | null> {
+  try {
+    const pool = getPool();
+    const [rows] = await pool.query(
+      "select item_name from order_metadata where order_id = ?",
+      [orderId]
+    );
+    const row = (rows as Array<{ item_name: string }>)[0];
+    return row?.item_name ?? null;
+  } catch {
+    return null;
+  }
+}
 
 // halaman tracking membaca kontrak + header host setiap request — render blocking
 
@@ -23,7 +36,7 @@ export default async function TrackPage({ params }: { params: Promise<{ id: stri
   const orderId = Number(id);
 
   let order: OnChainOrder | null = null;
-  let events: OrderEvent[] = [];
+  let itemName: string | null = null;
   let error: string | null = null;
 
   try {
@@ -35,7 +48,7 @@ export default async function TrackPage({ params }: { params: Promise<{ id: stri
     }
     order = await fetchOrder(orderId);
     if (!order) throw new Error(`Order #${orderId} tidak ditemukan di kontrak.`);
-    events = await fetchOrderEvents(orderId);
+    itemName = await fetchItemName(orderId);
   } catch (e) {
     error = e instanceof Error ? e.message : "Gagal membaca data on-chain.";
   }
@@ -52,7 +65,7 @@ export default async function TrackPage({ params }: { params: Promise<{ id: stri
           <p className="text-sm text-muted-foreground">Tracking publik</p>
           <h1 className="text-3xl font-bold tracking-tight">Order #{id}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Halaman ini membaca status langsung dari smart contract. Tidak menampilkan data pribadi
+            Halaman ini hanya menampilkan status order dari smart contract. Tidak ada data pribadi
             pengiriman.
           </p>
         </div>
@@ -71,42 +84,26 @@ export default async function TrackPage({ params }: { params: Promise<{ id: stri
                 <div className="flex flex-wrap items-center gap-2">
                   <CardTitle className="text-lg">Status saat ini</CardTitle>
                   <StatusBadge status={order.status} />
-                  <span className="ml-auto font-mono text-sm">{formatEther(order.amount)} ETH escrow</span>
                 </div>
                 <CardDescription>
-                  Buyer {shortAddress(order.buyer)} · Seller {shortAddress(order.seller)} · Warehouse{" "}
-                  {shortAddress(order.warehouse)} · Courier {shortAddress(order.courier)}
+                  {itemName ? `Barang: ${itemName}` : "Nama barang tidak tersedia."}
                 </CardDescription>
               </CardHeader>
-              <CardContent>
-                <OrderTimeline order={order} events={events} />
+              <CardContent className="text-sm text-muted-foreground">
+                Status dibaca langsung dari smart contract Logistics (Paid, Accepted, Packed, In
+                Transit, Delivered, Completed, Cancelled).
               </CardContent>
             </Card>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">Bukti terakhir</CardTitle>
-                  <CardDescription>Hash pada kontrak (bukan bukti isi file).</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-1 text-xs">
-                  <p className="break-all font-mono">{order.evidenceHash}</p>
-                  <p className="text-muted-foreground">
-                    {events.length} event OrderUpdated tercatat untuk order ini.
-                  </p>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">QR tracking</CardTitle>
-                  <CardDescription>Bagikan tautan ini untuk melacak paket.</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <QrShare url={trackUrl} />
-                </CardContent>
-              </Card>
-            </div>
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">QR tracking</CardTitle>
+                <CardDescription>Bagikan tautan ini untuk melacak paket.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <QrShare url={trackUrl} />
+              </CardContent>
+            </Card>
 
             <div className="flex flex-wrap gap-2">
               <Link href={`/track/${orderId}`}>

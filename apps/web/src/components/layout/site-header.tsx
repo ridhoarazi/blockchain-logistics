@@ -1,18 +1,21 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Wallet, LogOut, Truck, LayoutDashboard, Package, Settings2, AlertTriangle, User, LogIn } from "lucide-react";
+import { Wallet, LogOut, Truck, LayoutDashboard, Package, Settings2, AlertTriangle, LogIn } from "lucide-react";
 import { useWallet, CHAIN_ID } from "@/lib/wallet";
 import { DemoRoleSelect } from "@/components/layout/demo-role-select";
 import { useAuth } from "@/lib/auth-context";
+import { LinkWalletButton } from "@/components/auth/link-wallet-button";
 
 function short(addr: string) {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 }
 
 export function SiteHeader() {
+  const router = useRouter();
   const { address, balance, isConnected, hasWallet, connect, disconnect, chainId, switchNetwork } =
     useWallet();
   const { user, loading: authLoading, logout } = useAuth();
@@ -77,16 +80,22 @@ export function SiteHeader() {
                     {short(user.wallet_address)}
                   </Badge>
                 )}
+                {!user.wallet_address && (
+                  <Badge variant="outline" className="hidden lg:inline-flex text-muted-foreground">
+                    Wallet belum tertaut
+                  </Badge>
+                )}
+                <LinkWalletButton />
                 <Button variant="ghost" size="icon" onClick={logout} aria-label="Logout">
                   <LogOut className="h-4 w-4" />
                 </Button>
               </div>
             ) : (
-              <Button size="sm" className="gap-2" onClick={() => window.location.href = "/login"}>
-                <LogIn className="h-4 w-4" />
-                <span className="hidden md:inline">Login</span>
-              </Button>
-            )}
+                          <Button size="sm" className="gap-2" onClick={() => router.push("/login")}>
+                            <LogIn className="h-4 w-4" />
+                            <span className="hidden md:inline">Login</span>
+                          </Button>
+                        )}
           </div>
 
           <div className="flex items-center gap-2 ml-2 border-l pl-2">

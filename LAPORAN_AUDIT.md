@@ -1,6 +1,6 @@
 # LAPORAN AKHIR AUDIT — Project UAS Blockchain Logistics
 
-Lokasi: `C:\Project_UAS\blockchain-logistics` (frontend `apps/web`). Bahasa Indonesia.
+Lokasi: `blockchain-logistics` (frontend `apps/web`). Bahasa Indonesia.
 
 ## 1. Ringkasan kondisi sebelum perbaikan
 - Build Next.js sukses (14 route + Proxy Middleware), `tsc --noEmit` exit 0, ESLint 0 error, Hardhat 50 test passing.
@@ -27,7 +27,7 @@ Lokasi: `C:\Project_UAS\blockchain-logistics` (frontend `apps/web`). Bahasa Indo
 
 ### Low
 10. `.env.local` berisi `CONTRACT_ADDRESS` alamat default Hardhat #0 (`0x5FbDB2315678afecb367f032d93F642f64180aa3`) — valid setelah deploy ulang ke node yang sama (terjadi saat audit).
-11. Folder `public/uploads/evidence` dibuat tapi tidak terpakua (kode pakai `public/uploads/order-evidence/`).
+11. Folder `public/uploads/evidence` dibuat tapi tidak terpakai (kode pakai `public/uploads/order-evidence/`).
 
 ## 3. Penyebab setiap bug
 1. Route group `/dashboard` hanya punya halaman anak (`orders`, `orders/new`, `orders/[id]`, `admin/roles`) tanpa `page.tsx` → middleware redirect ke 404.
@@ -37,23 +37,48 @@ Lokasi: `C:\Project_UAS\blockchain-logistics` (frontend `apps/web`). Bahasa Indo
 7. `new Contract(ABI, provider)` bukan `signer`; MetaMask listener tidak terpasang.
 8. State form di-handle lokal tanpa reset saat mount; tidak ada gejala "sudah login → pindah ke dashboard" saat membuka `/login`.
 
-## 4. File yang diubah
-Baru:
+## 4. File yang diubah (seluruh sesi)
+
+### Baru (ses sebelumnya):
 - `apps/web/src/app/dashboard/page.tsx` — index `/dashboard`, redirect ke `/dashboard/orders` atau `/login?callbackUrl=...`
 - `scripts/_audit-e2e.js` — skrip verifikasi blockchain lokal (18 langkah)
 
-Diubah:
-- `apps/web/src/app/page.tsx` — perbaiki kartu #feature (grid 5 kolom, badge di dalam, teks tengah), ganti stack cloud → stack lokal (Next.js 15, Tailwind v4, shadcn/ui, MySQL Laragon, Hardhat, ethers.js 6, bcrypt+JWT, MetaMask)
-- `apps/web/src/lib/wallet.tsx` — contract pakai `signer ?? provider`; tambah listener `accountsChanged`/`chainChanged`; auto-reconnect sesi wallet saat refresh; tangani penolakan user saat connect
-- `apps/web/src/app/layout.tsx` — `SiteHeader` dipasang sekali di root layout (Providers)
-- `apps/web/src/components/auth/login-form.tsx` — kosongkan password saat mount, `toggleMode` (reset error + password), `router.replace(callbackUrl)`, redirect-if-authed
-- `apps/web/src/lib/auth-local.ts` — tambah `validateCredentials()` (email format, password 6–72 char), normalisasi email, tangani `ER_DUP_ENTRY` dengan pesan jelas
-- `apps/web/src/app/api/auth/signup/route.ts` — validasi server sebelum memproses; role whitelist
-- `apps/web/src/app/api/evidence/route.ts` — wajib sesi aktif (401), role DB harus cocok dengan tahap (pack→warehouse, ship/deliver→courier, receive→buyer, admin kecuali) (403)
+### Baru (sesi ini — Wallet Linking, Evidence On-Chain, Orders On-Chain, Rate Limit, Deps, SQL, README):
+- `apps/web/src/lib/wallet-nonce.ts` — Map memori nonce wallet TTL 5 menit, sekali pakai
+- `apps/web/src/app/api/auth/wallet/nonce/route.ts` — GET nonce (wajib sesi, randomUUID)
+- `apps/web/src/app/api/auth/wallet/route.ts` — POST verifikasi signature (ethers.verifyMessage, 400/409)
+- `apps/web/src/components/auth/link-wallet-button.tsx` — tombol "Tautkan wallet" di header
+- `apps/web/sql/migrations/001_users_wallet_unique.sql` — migrasi ALTER UNIQUE index `wallet_address`
+- `apps/web/scripts/cleanup-evidence-id4.sql` — hapus evidence id=4 stale (manual)
+
+### Diubah (sesi sebelumnya):
+- `apps/web/src/app/page.tsx` — perbaiki kartu #feature, ganti stack cloud → lokal
+- `apps/web/src/lib/wallet.tsx` — signer, listener accountsChanged/chainChanged, auto-reconnect
+- `apps/web/src/app/layout.tsx` — SiteHeader dipasang sekali di root layout
+- `apps/web/src/components/auth/login-form.tsx` — kosongkan password, toggleMode, redirect-if-authed
+- `apps/web/src/lib/auth-local.ts` — `validateCredentials()`, normalisasi email, `ER_DUP_ENTRY`
+- `apps/web/src/app/api/auth/signup/route.ts` — validasi server, role whitelist
+- `apps/web/src/app/api/evidence/route.ts` — wajib sesi, role DB cocok stage (403)
 - `apps/web/src/app/api/evidence/[id]/route.ts` — wajib sesi (401)
 - `apps/web/src/app/api/orders/route.ts` — POST metadata wajib sesi (401)
-- `apps/web/src/app/dashboard/admin/roles/page.tsx` — hapus `SiteHeader` duplikat
-- `apps/web/src/app/track/[id]/page.tsx` — hapus `SiteHeader` duplikat
+- `apps/web/src/app/dashboard/admin/roles/page.tsx` — hapus SiteHeader duplikat
+- `apps/web/src/app/track/[id]/page.tsx` — hapus SiteHeader duplikat
+
+### Diubah (sesi ini):
+- `apps/web/src/lib/auth-local.ts` — tambah `getUserWallet(userId)`, `isWalletUsedByOtherUser()`, `updateWalletAddress()` simpan lowercase
+- `apps/web/src/app/api/auth/me/route.ts` — kembalikan wallet dari DB (bukan JWT)
+- `apps/web/src/components/layout/site-header.tsx` — badge "Wallet belum tertaut", integrasi `<LinkWalletButton />`
+- `apps/web/src/app/api/evidence/route.ts` — wallet dari DB, uploaderAddress vs wallet (case-insensitive), tambah validasi on-chain (fetchOrder, cek stage→address on-chain, 403 mismatch)
+- `apps/web/src/app/api/evidence/[id]/route.ts` — owner = DB wallet == uploader_address (lowercase) atau admin; validasi receipt: getTransactionReceipt, tolak 422 jika null atau `receipt.to` bukan CONTRACT_ADDRESS
+- `apps/web/src/app/api/orders/route.ts` — POST: wajib sesi + wallet tertaut; validasi on-chain (fetchOrder): 404 None/not exist, 403 bukan buyer, 422 body≠on-chain; simpan alamat & amount dari on-chain; GET: private fields & file_path hanya admin atau wallet di 4 pihak on-chain (fallback metadata bila RPC gagal + console.warn)
+- `apps/web/src/app/api/orders/[id]/route.ts` — hak lihat privat & evidence.file_path pakai on-chain (fallback metadata RPC gagal + warn)
+- `apps/web/src/lib/rate-limit.ts` — hitung hanya percobaan GAGAL; `checkRateLimit` read-only; `recordFailedAttempt()`, `resetKey()`; panggil resetKey di login/route.ts
+- `apps/web/src/app/api/auth/login/route.ts` — checkRateLimit (no increment), recordFailedAttempt on fail, resetKey on success
+- `apps/web/src/app/api/auth/signup/route.ts` — recordFailedAttempt on signup error
+- `apps/web/package.json` — hapus `jsonwebtoken`, `@types/jsonwebtoken`, `formidable`, `@types/formidable`, `form-data`; pindah `shadcn` ke devDependencies; `npm install` ulang (29 pkg dihapus)
+- `apps/web/.env.example` & `.env.example` — catatan JWT_SECRET min 32 char, generate via openssl, `npm run start` gagal bila kosong/pendek
+- `README.md` — tambah bagian "Alur Penggunaan (End-to-End)": signup → tautkan wallet → admin set role on-chain → alur order
+- `apps/web/sql/schema.sql` — tambah `UNIQUE KEY users_wallet_address_unique (wallet_address)` (NULL boleh berulang)
 
 Tidak disentuh: `contracts/Logistics.sol`, tidak ada data pengguna dihapus, tidak ada commit/push.
 
@@ -62,8 +87,14 @@ Tidak disentuh: `contracts/Logistics.sol`, tidak ada data pengguna dihapus, tida
 - Upload bukti: role ganda (sesi DB + on-chain via contract), MIME whitelist (jpg/png/webp/pdf), maks 10 MB, SHA-256 dihitung dari byte yang tersimpan, file dihapus jika insert metadata gagal.
 - Registrasi: email duplikat → 400 dengan pesan "Email sudah terdaftar. Silakan login."; email/format password/role salah → 400.
 - Wallet: transaksi tulis sekarang dikirim dengan signer; listener pergantian akun/jaringan aktif.
+- **Tautkan wallet**: nonce di Map memori TTL 5 menit, sekali pakai; verifikasi `ethers.verifyMessage`; simpan lowercase ke DB; UI tombol di header + refresh `/api/auth/me`.
+- **Evidence on-chain**: POST cek wallet DB vs uploaderAddress + stage→address on-chain (403 mismatch); PATCH validasi receipt on-chain (422).
+- **Orders on-chain**: POST/GET pakai on-chain sebagai sumber kebenaran hak akses; private fields hanya untuk 4 pihak on-chain.
+- **Rate limit**: hanya gagal yang dihitung; bucket IP+email direset saat login sukses.
+- **Deps**: jsonwebtoken/formidable/form-data dihapus; shadcn → devDependencies.
 
 ## 6. Hasil test (angka aktual)
+
 | Pemeriksaan | Hasil |
 |---|---|
 | `npx tsc --noEmit` | exit 0, 0 error |
@@ -103,7 +134,12 @@ File screenshot `image_951178.png` telah diperiksa: kartu #feature badge terpoto
 - Interaksi UI MetaMask (connect popup, konfirmasi transaksi, pergantian jaringan) — butuh browser dengan MetaMask ekstensi; belum diuji.
 - Tampilan dashboard per role (Admin/Buyer/Seller/Warehouse/Courier) di browser — belum diuji secara visual.
 
-## 10. Langkah manual yang harus dilakukan user berikutnya (demo dari laptop baru)
+## 10. Sisa masalah yang diketahui (tidak diblokir demo)
+1. `npm audit` → 4 moderate severity vulnerabilities (dev-only packages: `minimatch`, `braces`, `micromatch`, `glob` via ESLint/Next.js). `npm audit fix` gagal (`EALLOWREMOTE` — remote packages disabled). Tidak memengaruhi runtime/demo lokal.
+2. Evidence id=4 stale masih ada di DB — script cleanup `apps/web/scripts/cleanup-evidence-id4.sql` tersedia, belum dijalankan otomatis (per instruksi).
+3. UNIQUE index wallet_address belum di-apply ke DB — migrasi `apps/web/sql/migrations/001_users_wallet_unique.sql` tersedia, jalankan manual.
+
+## 11. Langkah manual yang harus dilakukan user berikutnya (demo dari laptop baru)
 1. Nyalakan Laragon (MySQL). Jangan hapus database `blockchain_logistics` (data pengguna dipertahankan).
 2. Buat `apps/web/.env.local`:
    - `NEXT_PUBLIC_CHAIN_ID=31337`
@@ -112,7 +148,7 @@ File screenshot `image_951178.png` telah diperiksa: kartu #feature badge terpoto
    - `NEXT_PUBLIC_APP_URL=http://localhost:3000`
    - `DATABASE_URL=mysql://root@localhost:3306/blockchain_logistics`
    - `JWT_SECRET=` → diisi dengan output `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
-3. Terminal A: `cd C:\Project_UAS\blockchain-logistics && npx hardhat node` (RPC localhost:8545).
+3. Terminal A: `cd blockchain-logistics && npx hardhat node` (RPC localhost:8545).
 4. Terminal B: `npx hardhat run scripts/deploy.js --network localhost` → catat alamat contract, tempel ke `NEXT_PUBLIC_CONTRACT_ADDRESS`.
 5. Terminal C: `cd apps/web && npm run dev` → buka `http://localhost:3000`.
 6. MetaMask: tambah jaringan Lokalhost (RPC `http://127.0.0.1:8545`, Chain ID 31337), import akun Hardhat (private key dari log hardhat node).

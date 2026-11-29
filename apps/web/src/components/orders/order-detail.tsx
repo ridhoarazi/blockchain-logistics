@@ -11,8 +11,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   fetchMetadataOne,
   fetchEvidence,
-  uploadEvidence,
-  attachEvidenceTx,
+  uploadEvidence as _uploadEvidence,
+  attachEvidenceTx as _attachEvidenceTx,
 } from "@/lib/orders/data";
 import type { OrderEvidenceRow, OrderMetadataRow } from "@/lib/orders/types";
 import { OrderActions } from "@/components/orders/order-actions";
@@ -21,7 +21,6 @@ import { getStatusColor, getStatusLabel } from "@/lib/abi";
 import {
   AlertCircle,
   CheckCircle,
-  Package,
   RefreshCw,
   Wallet,
 } from "lucide-react";
@@ -41,7 +40,7 @@ function short(addr: string) {
 }
 
 export default function OrderDetail({ orderId }: { orderId: number }) {
-  const { contract, address, isConnected, hasWallet, connect } = useWallet();
+  const { contract, address, isConnected, hasWallet } = useWallet();
   const [order, setOrder] = useState<OnChainOrder | null>(null);
   const [meta, setMeta] = useState<OrderMetadataRow | null>(null);
   const [evidence, setEvidence] = useState<OrderEvidenceRow[]>([]);
@@ -103,7 +102,7 @@ export default function OrderDetail({ orderId }: { orderId: number }) {
       return;
     }
     try {
-      const row = await uploadEvidence({
+      const row = await _uploadEvidence({
         orderId,
         stage,
         file,
@@ -118,7 +117,7 @@ export default function OrderDetail({ orderId }: { orderId: number }) {
 
   async function attachTx(evidenceId: number, txHash: string) {
     try {
-      await attachEvidenceTx(evidenceId, txHash);
+      await _attachEvidenceTx(evidenceId, txHash);
       setNotice("Tx hash bukti tersimpan.");
       setEvidence((prev) => prev.map((r) => (r.id === evidenceId ? { ...r, on_chain_tx: txHash } : r)));
     } catch (e) {
@@ -280,10 +279,8 @@ export default function OrderDetail({ orderId }: { orderId: number }) {
             <OrderActions
               orderId={orderId}
               order={order}
-              address={address as string}
               actor={actorOf(order)}
               evidence={evidence}
-              onTxAttached={attachTx}
             />
 
             <EvidenceList orderId={orderId} evidence={evidence} onUpload={handleUpload} onTxAttached={attachTx} />

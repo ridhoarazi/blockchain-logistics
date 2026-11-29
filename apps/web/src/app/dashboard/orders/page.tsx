@@ -178,14 +178,6 @@ export default function OrdersPage() {
                 const id = Number(order.id ?? 0);
                 const m = meta.get(id);
                 const status = Number(order.status);
-                const roleBadge =
-                  walletRoles?.isSeller && effectiveRole === "seller"
-                    ? "Anda"
-                    : walletRoles?.isWarehouse && effectiveRole === "warehouse"
-                      ? "Anda"
-                      : walletRoles?.isCourier && effectiveRole === "courier"
-                        ? "Anda"
-                        : "-";
                 return (
                   <TableRow key={id}>
                     <TableCell className="font-mono font-medium">#{id}</TableCell>

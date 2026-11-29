@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { uploadEvidence, attachEvidenceTx, evidenceUrl, evidenceStageLabel } from "@/lib/orders/data";
+import { evidenceUrl, evidenceStageLabel } from "@/lib/orders/data";
 import { Upload, FileText, AlertCircle, CheckCircle } from "lucide-react";
 
 type EvidenceRow = {

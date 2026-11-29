@@ -2,10 +2,9 @@ import bcrypt from "bcrypt";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { getPool } from "@/lib/db";
+import { getJwtSecret } from "@/lib/jwt-secret";
 
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET || "dev-secret-change-in-production"
-);
+const JWT_SECRET = getJwtSecret();
 
 const COOKIE_NAME = "bl-session";
 
@@ -158,6 +157,34 @@ export async function updateWalletAddress(userId: number, walletAddress: string)
     "UPDATE users SET wallet_address = ? WHERE id = ?",
     [walletAddress.toLowerCase(), userId]
   );
+}
+
+/**
+ * Wallet user dibaca dari DB berdasarkan user id.
+ * JANGAN pakai session.wallet_address dari payload JWT — JWT bisa basi setelah
+ * wallet ditautkan/diubah; DB adalah sumber kebenaran.
+ */
+export async function getUserWallet(userId: number): Promise<string | null> {
+  const pool = getPool();
+  const [rows] = await pool.execute(
+    "SELECT wallet_address FROM users WHERE id = ?",
+    [userId]
+  );
+  const users = rows as Array<{ wallet_address: string | null }>;
+  return users[0]?.wallet_address ?? null;
+}
+
+/** Cek apakah wallet sudah dipakai user lain (case-insensitive). */
+export async function isWalletUsedByOtherUser(
+  walletAddress: string,
+  userId: number
+): Promise<boolean> {
+  const pool = getPool();
+  const [rows] = await pool.execute(
+    "SELECT id FROM users WHERE LOWER(wallet_address) = ? AND id <> ?",
+    [walletAddress.toLowerCase(), userId]
+  );
+  return (rows as Array<{ id: number }>).length > 0;
 }
 
 export async function getUserByWallet(walletAddress: string): Promise<SessionUser | null> {

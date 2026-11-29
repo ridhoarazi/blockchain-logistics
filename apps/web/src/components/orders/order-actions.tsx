@@ -30,26 +30,18 @@ type EvidenceRow = {
   on_chain_tx: string | null;
 };
 
-function short(addr: string) {
-  return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
-}
-
 interface OrderActionsProps {
   orderId: number;
   order: OnChainOrder;
-  address: string;
   actor: "buyer" | "seller" | "warehouse" | "courier" | null;
   evidence: EvidenceRow[];
-  onTxAttached: (evidenceId: number, txHash: string) => Promise<void>;
 }
 
 export function OrderActions({
   orderId,
   order,
-  address,
   actor,
   evidence,
-  onTxAttached,
 }: OrderActionsProps) {
   const { contract, isConnected } = useWallet();
   const [txMessage, setTxMessage] = useState<string | null>(null);
