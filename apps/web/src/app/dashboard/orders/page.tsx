@@ -7,14 +7,16 @@ import { fetchAllOrders, fetchRoles } from "@/lib/chain";
 import { fetchMetadata } from "@/lib/orders/data";
 import type { OrderMetadataRow } from "@/lib/orders/types";
 import { useAuth } from "@/lib/auth-context";
-import { useDemoRole } from "@/lib/demo-role";
 import { RoleFlags } from "@/lib/chain";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { AlertCircle, Package, Wallet } from "lucide-react";
+import { AlertCircle, Package, Wallet, Plus } from "lucide-react";
 import { getStatusColor, getStatusLabel } from "@/lib/abi";
+import { formatEther } from "ethers";
+import { cn } from "cn";
+import { useRouter } from "next/navigation";
 
 type OnChainOrder = {
   id?: number;
@@ -28,16 +30,16 @@ type OnChainOrder = {
 };
 
 export default function OrdersPage() {
+  const router = useRouter();
   const { contract, address, isConnected, hasWallet } = useWallet();
   const { user, loading: authLoading } = useAuth();
-  const { role: demoRole } = useDemoRole();
   const [orders, setOrders] = useState<OnChainOrder[]>([]);
   const [meta, setMeta] = useState<Map<number, OrderMetadataRow>>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [walletRoles, setWalletRoles] = useState<RoleFlags | undefined>();
 
-  const effectiveRole = user?.role || demoRole;
+  const effectiveRole = user?.role || "buyer";
 
   useEffect(() => {
     let cancelled = false;
@@ -94,6 +96,10 @@ export default function OrdersPage() {
     return [];
   }
 
+  function short(addr: string) {
+    return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
+  }
+
   if (authLoading) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
@@ -107,33 +113,29 @@ export default function OrdersPage() {
   return (
     <div className="min-h-screen bg-background">
       {!hasWallet && (
-        <Alert variant="destructive">
+        <Alert variant="destructive" className="m-4">
           <AlertCircle className="h-4 w-4" />
           <AlertTitle>Wallet tidak terdeteksi</AlertTitle>
-          <AlertDescription>
-            Install MetaMask lalu muat ulang halaman.
-          </AlertDescription>
+          <AlertDescription>Install MetaMask lalu muat ulang halaman.</AlertDescription>
         </Alert>
       )}
       <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">Daftar Order</h1>
-            <p className="mt-1 text-muted-foreground">
-              Semua order on-chain. Detail + aksi tersedia di halaman detail order.
-            </p>
+            <h1 className="text-[28px] font-semibold tracking-tight">Daftar Order</h1>
+            <p className="mt-1 text-muted-foreground text-sm">Semua order on-chain. Klik baris untuk detail dan aksi.</p>
           </div>
           {(effectiveRole === "buyer" || effectiveRole === "admin") && (
             <Link href="/dashboard/orders/new">
-              <Button disabled={!isConnected}>
-                <Package className="h-4 w-4" /> Buat Order Baru
+              <Button disabled={!isConnected} className="gap-2">
+                <Plus className="h-4 w-4" /> Buat pesanan
               </Button>
             </Link>
           )}
         </div>
 
         {!isConnected && hasWallet && (
-          <Alert>
+          <Alert className="border-primary/20 bg-primary/5">
             <Wallet className="h-4 w-4" />
             <AlertTitle>Hubungkan Wallet</AlertTitle>
             <AlertDescription>Konektifkan MetaMask untuk melihat role dan aksi Anda.</AlertDescription>
@@ -148,63 +150,90 @@ export default function OrdersPage() {
           </Alert>
         )}
 
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Order #</TableHead>
-              <TableHead className="text-left">Pembeli</TableHead>
-              <TableHead className="text-left">Penjual</TableHead>
-              <TableHead className="text-left">Gudang</TableHead>
-              <TableHead className="text-left">Kurir</TableHead>
-              <TableHead className="text-left">Status</TableHead>
-              <TableHead className="text-left">Aksi</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {loading ? (
+        <div className="rounded-lg border bg-card overflow-hidden">
+          <Table>
+            <TableHeader className="bg-muted/50">
               <TableRow>
-                <TableCell colSpan={7}>Memuat data dari blockchain…</TableCell>
+                <TableHead className="w-[80px]">ID</TableHead>
+                <TableHead>Barang</TableHead>
+                <TableHead className="w-[160px]">Status</TableHead>
+                <TableHead className="w-[120px] text-right">Jumlah</TableHead>
+                <TableHead className="w-[280px]">Pihak</TableHead>
               </TableRow>
-            ) : filteredOrders.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={7}>
-                  {orders.length === 0
-                    ? "Belum ada order."
-                    : `Tidak ada order untuk role ${effectiveRole}.`}
-                </TableCell>
-              </TableRow>
-            ) : (
-              filteredOrders.map((order) => {
-                const id = Number(order.id ?? 0);
-                const m = meta.get(id);
-                const status = Number(order.status);
-                return (
-                  <TableRow key={id}>
-                    <TableCell className="font-mono font-medium">#{id}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{short(order.buyer)}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{short(order.seller)}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{short(order.warehouse)}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{short(order.courier)}</TableCell>
-                    <TableCell>
-                      <Badge variant="secondary" className={getStatusColor(status)}>
-                        {getStatusLabel(status)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Link href={`/dashboard/orders/${id}`}>
-                        <Button size="sm" className="w-full">
-                          Detail {m ? `· ${m.item_name}` : ""}
-                        </Button>
-                      </Link>
-                    </TableCell>
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {loading ? (
+                <TableRow>
+                  <TableCell colSpan={5} className="text-center py-8 text-muted-foreground">Memuat data dari blockchain…</TableCell>
+                </TableRow>
+              ) : filteredOrders.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={5} className="text-center py-8">
+                    {orders.length === 0 ? (
+                      <div className="flex flex-col items-center gap-3 text-muted-foreground">
+                        <Package className="h-10 w-10 text-muted-foreground/50" />
+                        <p className="text-sm">Belum ada order.</p>
+                        {(effectiveRole === "buyer" || effectiveRole === "admin") && (
+                          <Link href="/dashboard/orders/new">
+                            <Button size="sm" className="gap-2" disabled={!isConnected}>
+                              <Plus className="h-3.5 w-3.5" /> Buat pesanan
+                            </Button>
+                          </Link>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-sm">Tidak ada order untuk role <span className="font-medium capitalize">{effectiveRole}</span>.</p>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ) : (
+                filteredOrders.map((order) => {
+                  const id = Number(order.id ?? 0);
+                  const m = meta.get(id);
+                  const status = Number(order.status);
+                  return (
+                    <TableRow
+                      key={id}
+                      className="cursor-pointer hover:bg-muted/50 transition-colors"
+                      onClick={() => router.push(`/dashboard/orders/${id}`)}
+                    >
+                      <TableCell className="font-mono font-medium">#{id}</TableCell>
+                      <TableCell className="font-medium">{m?.item_name ?? "—"}</TableCell>
+                      <TableCell>
+                        <Badge variant="secondary" className={cn(getStatusColor(status), "px-2 py-0.5")}>
+                          {getStatusLabel(status)}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-sm">
+                        {formatEther(order.amount)} ETH
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground flex items-center gap-2">
+                        <span className="flex items-center gap-1">
+                          <span className="w-10 text-xs">Pembeli</span>
+                          <span className="font-mono">{short(order.buyer)}</span>
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <span className="w-10 text-xs">Penjual</span>
+                          <span className="font-mono">{short(order.seller)}</span>
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <span className="w-12 text-xs">Gudang</span>
+                          <span className="font-mono">{short(order.warehouse)}</span>
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <span className="w-10 text-xs">Kurir</span>
+                          <span className="font-mono">{short(order.courier)}</span>
+                        </span>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
+        </div>
 
-        <div className="mb-4 flex items-center gap-2 text-sm text-muted-foreground">
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <span>Role aktif:</span>
           <Badge variant="secondary" className="capitalize">{effectiveRole}</Badge>
           {user && <Badge variant="outline">Terautentikasi</Badge>}
@@ -219,8 +248,4 @@ export default function OrdersPage() {
       </main>
     </div>
   );
-}
-
-function short(addr: string) {
-  return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 }

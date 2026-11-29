@@ -5,9 +5,12 @@ import { useWallet } from "@/lib/wallet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { RefreshCw, Package, CheckCircle, AlertCircle } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { RefreshCw, Package, CheckCircle, AlertCircle, Truck, UserCheck, Copy } from "lucide-react";
 import { getStatusLabel, getStatusColor } from "@/lib/abi";
+import { keccak256, toUtf8Bytes } from "ethers";
+import { useToast } from "@/components/ui/use-toast";
+import { cn } from "cn";
 
 type OnChainOrder = {
   buyer: string;
@@ -44,7 +47,9 @@ export function OrderActions({
   evidence,
 }: OrderActionsProps) {
   const { contract, isConnected } = useWallet();
+  const { toast } = useToast();
   const [txMessage, setTxMessage] = useState<string | null>(null);
+  const [txHash, setTxHash] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   if (!contract) return null;
 
@@ -56,18 +61,36 @@ export function OrderActions({
     return { row: rows[0], hash: rows[0].sha256 };
   }
 
+  function stageHash(stage: EvidenceRow["stage"]): string {
+    const ev = evidenceHash(stage);
+    if (ev) return ev.hash;
+    return keccak256(toUtf8Bytes(`${stage}:${orderId}:${Date.now()}`));
+  }
+
   async function sendTx(
     actionName: string,
-    fn: () => Promise<{ wait: () => Promise<{ hash: string }> }>
+    fn: () => Promise<{ wait: () => Promise<{ hash: string }> }>,
+    evidenceRowId?: number
   ) {
     if (!contract) return;
     setPendingAction(actionName);
     setTxMessage(null);
+    setTxHash(null);
     try {
       const tx = await fn();
-      const receipt = await tx.wait() as { blockNumber: number; hash: string } | null;
+      const receipt = await tx.wait();
       if (receipt) {
-        setTxMessage(`${actionName} terkonfirmasi di blok #${receipt.blockNumber}. Tx: ${receipt.hash}`);
+        const hash = receipt.hash;
+        setTxHash(hash);
+        setTxMessage(`${actionName} terkonfirmasi di blok #${(receipt as { blockNumber?: number | bigint }).blockNumber ?? "—"}.`);
+        if (evidenceRowId) {
+          try {
+            const { attachEvidenceTx } = await import("@/lib/orders/data");
+            await attachEvidenceTx(evidenceRowId, hash);
+          } catch {
+            // ignore attach error
+          }
+        }
       }
     } catch (e) {
       setTxMessage(e instanceof Error ? e.message : `Gagal ${actionName}`);
@@ -88,155 +111,207 @@ export function OrderActions({
   const deliverEv = evidenceHash("deliver");
 
   return (
-    <Card>
+    <Card className="shadow-sm">
       <CardHeader>
-        <CardTitle className="text-base">Aksi Transaksi</CardTitle>
-        <CardDescription>
+        <CardTitle className="text-base font-semibold">Aksi Transaksi</CardTitle>
+        <CardDescription className="text-sm">
           Hanya aktor yang berwenang (menurut kontrak) yang bisa mengeksekusi.
-          Status saat ini:
-          <Badge variant="secondary" className={getStatusColor(order.status)}>
-            {getStatusLabel(order.status)}
-          </Badge>
         </CardDescription>
       </CardHeader>
-      <CardContent className="pt-4 space-y-3">
+      <CardContent className="pt-0 space-y-3">
+        <div className="flex items-center gap-2 text-sm mb-3">
+          <span className="text-muted-foreground">Status:</span>
+          <Badge variant="secondary" className={cn(getStatusColor(order.status), "px-2 py-0.5")}>
+            {getStatusLabel(order.status)}
+          </Badge>
+        </div>
+
         {canAccept && (
           <Button
             className="w-full"
-            onClick={() => sendTx("Accept", () => contract.accept(orderId))}
-            disabled={pendingAction === "Accept" || !isConnected}
+            onClick={() => sendTx("Terima pesanan", () => contract.accept(orderId))}
+            disabled={pendingAction === "Terima pesanan" || !isConnected}
           >
-            {pendingAction === "Accept" ? (
-              <RefreshCw className="h-4 w-4 animate-spin" />
+            {pendingAction === "Terima pesanan" ? (
+              <>
+                <RefreshCw className="h-4 w-4 animate-spin mr-2" />
+                Menunggu konfirmasi di blok…
+              </>
             ) : (
-              <Package className="h-4 w-4" />
+              <>
+                <UserCheck className="h-4 w-4 mr-2" />
+                Terima pesanan
+              </>
             )}
-            Terima Order (Accept)
           </Button>
         )}
 
         {canPack && (
           <>
-            {packEv ? (
-              <Button
-                className="w-full"
-                onClick={() => sendTx("Pack", () => contract.pack(orderId, packEv.hash))}
-                disabled={pendingAction === "Pack" || !isConnected}
-              >
-                {pendingAction === "Pack" ? (
-                  <RefreshCw className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Package className="h-4 w-4" />
-                )}
-                Kemas Barang (Pack) — hash {packEv.hash.slice(0, 10)}…
-              </Button>
-            ) : (
-              <Alert>
-                <AlertCircle className="h-4 w-4" />
-                <AlertTitle>Bukti packing belum ada</AlertTitle>
-                <AlertDescription>
-                  Upload bukti packing di bagian &quot;Bukti Pengiriman&quot; terlebih dahulu.
-                </AlertDescription>
-              </Alert>
-            )}
+            <Button
+              className="w-full"
+              onClick={() =>
+                sendTx("Kemas", () => contract.pack(orderId, stageHash("pack")), packEv?.row.id)
+              }
+              disabled={pendingAction === "Kemas" || !isConnected}
+            >
+              {pendingAction === "Kemas" ? (
+                <>
+                  <RefreshCw className="h-4 w-4 animate-spin mr-2" />
+                  Menunggu konfirmasi di blok…
+                </>
+              ) : (
+                <>
+                  <Package className="h-4 w-4 mr-2" />
+                  Kemas
+                </>
+              )}
+            </Button>
+            <p className="text-xs text-muted-foreground ml-8">
+              {packEv
+                ? `Memakai hash file ${packEv.hash.slice(0, 8)}…`
+                : "Bukti file opsional. Tanpa file, hash otomatis dipakai."}
+            </p>
           </>
         )}
 
         {canShip && (
           <>
-            {shipEv ? (
-              <Button
-                className="w-full"
-                onClick={() => sendTx("Ship", () => contract.ship(orderId, shipEv.hash))}
-                disabled={pendingAction === "Ship" || !isConnected}
-              >
-                {pendingAction === "Ship" ? (
-                  <RefreshCw className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Package className="h-4 w-4" />
-                )}
-                Kirim Barang (Ship) — hash {shipEv.hash.slice(0, 10)}…
-              </Button>
-            ) : (
-              <Alert>
-                <AlertCircle className="h-4 w-4" />
-                <AlertTitle>Bukti pengiriman belum ada</AlertTitle>
-                <AlertDescription>
-                  Upload bukti pengiriman (ship) di bagian &quot;Bukti Pengiriman&quot;.
-                </AlertDescription>
-              </Alert>
-            )}
+            <Button
+              className="w-full"
+              onClick={() =>
+                sendTx("Kirim", () => contract.ship(orderId, stageHash("ship")), shipEv?.row.id)
+              }
+              disabled={pendingAction === "Kirim" || !isConnected}
+            >
+              {pendingAction === "Kirim" ? (
+                <>
+                  <RefreshCw className="h-4 w-4 animate-spin mr-2" />
+                  Menunggu konfirmasi di blok…
+                </>
+              ) : (
+                <>
+                  <Truck className="h-4 w-4 mr-2" />
+                  Kirim
+                </>
+              )}
+            </Button>
+            <p className="text-xs text-muted-foreground ml-8">
+              {shipEv
+                ? `Memakai hash file ${shipEv.hash.slice(0, 8)}…`
+                : "Bukti file opsional. Tanpa file, hash otomatis dipakai."}
+            </p>
           </>
         )}
 
         {canDeliver && (
           <>
-            {deliverEv ? (
-              <Button
-                className="w-full"
-                onClick={() => sendTx("Deliver", () => contract.deliver(orderId, deliverEv.hash))}
-                disabled={pendingAction === "Deliver" || !isConnected}
-              >
-                {pendingAction === "Deliver" ? (
-                  <RefreshCw className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Package className="h-4 w-4" />
-                )}
-                Antarkan Barang (Deliver) — hash {deliverEv.hash.slice(0, 10)}…
-              </Button>
-            ) : (
-              <Alert>
-                <AlertCircle className="h-4 w-4" />
-                <AlertTitle>Bukti penerimaan kurir belum ada</AlertTitle>
-                <AlertDescription>
-                  Upload bukti deliver di bagian &quot;Bukti Pengiriman&quot;.
-                </AlertDescription>
-              </Alert>
-            )}
+            <Button
+              className="w-full"
+              onClick={() =>
+                sendTx("Antar", () => contract.deliver(orderId, stageHash("deliver")), deliverEv?.row.id)
+              }
+              disabled={pendingAction === "Antar" || !isConnected}
+            >
+              {pendingAction === "Antar" ? (
+                <>
+                  <RefreshCw className="h-4 w-4 animate-spin mr-2" />
+                  Menunggu konfirmasi di blok…
+                </>
+              ) : (
+                <>
+                  <Truck className="h-4 w-4 mr-2" />
+                  Antar
+                </>
+              )}
+            </Button>
+            <p className="text-xs text-muted-foreground ml-8">
+              {deliverEv
+                ? `Memakai hash file ${deliverEv.hash.slice(0, 8)}…`
+                : "Bukti file opsional. Tanpa file, hash otomatis dipakai."}
+            </p>
           </>
         )}
 
         {canConfirm && (
           <Button
             className="w-full"
-            variant="default"
-            onClick={() => sendTx("Confirm", () => contract.confirm(orderId))}
-            disabled={pendingAction === "Confirm" || !isConnected}
+            onClick={() => sendTx("Konfirmasi diterima", () => contract.confirm(orderId))}
+            disabled={pendingAction === "Konfirmasi diterima" || !isConnected}
           >
-            {pendingAction === "Confirm" ? (
-              <RefreshCw className="h-4 w-4 animate-spin" />
+            {pendingAction === "Konfirmasi diterima" ? (
+              <>
+                <RefreshCw className="h-4 w-4 animate-spin mr-2" />
+                Menunggu konfirmasi di blok…
+              </>
             ) : (
-              <CheckCircle className="h-4 w-4" />
+              <>
+                <CheckCircle className="h-4 w-4 mr-2" />
+                Konfirmasi diterima
+              </>
             )}
-            Konfirmasi & Cairkan Escrow (Confirm)
           </Button>
         )}
 
         {canCancel && (
           <Button
             className="w-full"
-            variant="destructive"
-            onClick={() => sendTx("Cancel", () => contract.cancel(orderId))}
-            disabled={pendingAction === "Cancel" || !isConnected}
+            variant="outline"
+            onClick={() => sendTx("Batalkan pesanan", () => contract.cancel(orderId))}
+            disabled={pendingAction === "Batalkan pesanan" || !isConnected}
           >
-            {pendingAction === "Cancel" ? (
-              <RefreshCw className="h-4 w-4 animate-spin" />
+            {pendingAction === "Batalkan pesanan" ? (
+              <>
+                <RefreshCw className="h-4 w-4 animate-spin mr-2" />
+                Menunggu konfirmasi di blok…
+              </>
             ) : (
-              <AlertCircle className="h-4 w-4" />
+              <>
+                <AlertCircle className="h-4 w-4 mr-2" />
+                Batalkan pesanan
+              </>
             )}
-            Batalkan Order & Refund (Cancel)
           </Button>
         )}
 
         {!canAccept && !canPack && !canShip && !canDeliver && !canConfirm && !canCancel && (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground text-center py-2">
             Tidak ada aksi yang bisa Anda lakukan untuk order ini saat ini.
           </p>
         )}
 
         {txMessage && (
-          <Alert>
-            <AlertDescription className="font-mono text-xs">{txMessage}</AlertDescription>
+          <Alert className="border-primary/20 bg-primary/5">
+            <AlertDescription className="flex items-start gap-2 text-sm">
+              {txHash ? (
+                <>
+                  <CheckCircle className="h-4 w-4 text-success flex-shrink-0 mt-0.5" />
+                  <span className="flex-1">
+                    <div>{txMessage}</div>
+                    <div className="flex items-center gap-1 mt-1">
+                      <code className="font-mono text-xs text-muted-foreground break-all flex-1">{txHash}</code>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-6 p-0"
+                        onClick={() => {
+                          navigator.clipboard.writeText(txHash);
+                          toast({ title: "Disalin", description: "Tx hash" });
+                        }}
+                        aria-label="Salin tx hash"
+                      >
+                        <Copy className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  </span>
+                </>
+              ) : (
+                <>
+                  <AlertCircle className="h-4 w-4 text-destructive flex-shrink-0 mt-0.5" />
+                  <span className="text-destructive">{txMessage}</span>
+                </>
+              )}
+            </AlertDescription>
           </Alert>
         )}
       </CardContent>
